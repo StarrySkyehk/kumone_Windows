@@ -1,209 +1,123 @@
+<p align="center">
+  <img width="140" src="docs/icon.png" alt="Kumone Logo" />
+</p>
+
+<h1 align="center">Kumone · Windows 移植版</h1>
+
+<p align="center">
+  <a href="https://github.com/StarrySkyehk/kumone_Windows/actions/workflows/windows.yml">
+    <img src="https://github.com/StarrySkyehk/kumone_Windows/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows Build" />
+  </a>
+  <img src="https://img.shields.io/badge/base-v0.4.2-blue" alt="Base version" />
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?logo=windows" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-LGPL--3.0--only-orange" alt="License" />
+  </a>
+</p>
+
+<p align="center">
+  <strong>雲の音</strong> — 基于 <a href="https://github.com/missuo/kumone">missuo/kumone</a> 的非官方 Windows 桌面移植版<br/>
+  Tauri 2（Rust 核心 + React / TypeScript / Tailwind CSS 前端）· 无第三方 API 服务器
+</p>
+
 > [!IMPORTANT]
-> This repository has no affiliation with NetEase Cloud Music, and contains none of its domains or API addresses.
+> 本仓库与网易云音乐没有任何关系，也不包含任何网易云音乐的域名和 API 地址。
+>
+> 本仓库为社区非官方 Windows 移植版本，**与原项目作者 missuo 无关**。如遇 Windows 版特有问题请在本仓库提交 Issue，勿打扰上游仓库。
 
-<div align="right">
+---
 
-**English** | [简体中文](README_CN.md)
+## 致谢
 
-</div>
+- 上游原项目：[missuo/kumone](https://github.com/missuo/kumone)（LGPL-3.0-only）— 核心协议设计、功能规划与 UI 视觉参考
+- 原项目致谢中提到的开源项目：[YesPlayMusic](https://github.com/qier222/YesPlayMusic)、[kaset](https://github.com/sozercan/kaset)、[LyricsX](https://github.com/ddddxxx/LyricsX)
 
-<div align="center">
+---
 
-<img src="docs/icon.png" width="140" alt="Kumone" />
+## 目录说明
 
-# Kumone
+- `windows/`：Windows 移植版全部源码（前端 + `src-tauri/kumone-core` 纯 Rust 核心 + Tauri 2 桌面壳层）
+- 其余目录：保留上游 `missuo/kumone` 的 macOS / iOS 源码作为参考，便于后续跟进上游更新
+- `.github/workflows/windows.yml`：Windows 自动测试与打包工作流
 
-**雲の音 — A native music player for macOS and iOS**
+---
 
-Built with AppKit & UIKit · No third-party server · Sparkle auto-updates
+## 已移植功能与特性
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2015%2B-blue?logo=apple)](#building)
-[![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License](https://img.shields.io/badge/license-LGPL--3.0--only-orange)](LICENSE)
+- 🔐 **首次使用配置门控** — 完整移植 `Upstream.swift` 算术验证初始化流程，配置仅本地保存
+- 🔑 **多种登录方式** — 扫码登录（自动轮询状态）、手机短信验证码登录、Cookie 登录；本地 Cookie 持久化与自动续期
+- 🏠 **推荐与发现** — 每日推荐（支持不感兴趣换一首）、私人漫游、心动模式、雷达歌单、推荐歌单、排行榜、新碟上架、推荐歌手、精选分类歌单
+- 🔍 **搜索与链接直达** — 综合 / 单曲 / 歌手 / 专辑 / 歌单 / 播客，支持热搜榜、搜索历史、实时联想及粘贴链接跳转
+- 📚 **音乐库与播客** — 我喜欢的音乐、创建 / 删除 / 收藏歌单、添加 / 移除歌曲、收藏专辑、关注歌手、最近播放 / 听歌排行、音乐云盘、播客订阅与节目播放
+- 🎵 **播放与解锁** — 播放队列 / 下一首播放 / 随机 / 单曲循环 / 列表循环、标准 ~ Hi-Res 音质选择、定时关闭、听歌打卡、灰色歌曲第三方音源解锁（pyncmd / 酷狗 / 酷我，支持自定义优先级）
+- 🖼 **沉浸播放页** — 封面取色渐变背景、**经典 / 黑胶唱片 / 极简** 三种布局、LRC/YRC 逐字卡拉 OK 歌词进度、内嵌评论栏
+- 🪟 **桌面悬浮歌词** — 独立透明置顶窗口，支持鼠标穿透锁定、拖动记忆位置、双行 / 翻译 / 字号 / 颜色 / 卡拉 OK 高亮
+- 💬 **评论与音效** — 热门 / 最新评论、点赞、楼中楼回复；10 段 Web Audio EQ 均衡器与 10 套预设
+- ⌨️ **Windows 系统集成** — 无边框窗口、Windows 11 Mica 材质、系统托盘控制、Windows SMTC 媒体键、全局快捷键、GitHub Releases 更新检查
+- 🌐 **主题与语言** — 浅色 / 深色 / 跟随系统，简体中文与 English
 
-<table>
-  <tr>
-    <td><img src="docs/screenshot-home.png" alt="Home" /></td>
-    <td><img src="docs/screenshot-nowplaying.png" alt="Now Playing" /></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshot-daily.png" alt="Daily Recommendations" /></td>
-    <td><img src="docs/screenshot-lyrics.png" alt="Lyrics Panel" /></td>
-  </tr>
-</table>
+### 已知限制 / 与原版差异
 
-</div>
+- 暂未移植 macOS 专属功能：AutoMix（MLX/Metal 离线人声分离过渡）、iCloud 跨设备同步、自定义 LX Music 脚本音源
+- 部分第三方音频 CDN 未开放 CORS 响应头，Web Audio 均衡器仅在兼容音频流下生效（音频本身可正常播放）
+- 当前版本刚完成 CI 打包验证，如在 Windows 实机遇到界面细节或兼容问题欢迎反馈 Issue
 
-## About the Name
+---
 
-**Kumone** comes from the Japanese **雲の音** (*kumo no ne*, "the sound of clouds"), contracted into one word — **雲音** (くもね, *kumone*). The music drifting down to you from the cloud.
+## 下载与安装
 
-## Features
+### 系统要求
 
-- 🔐 **QR code login** — scan with the official app; cookies are persisted locally and auto-refreshed
-- 🏠 **Home** — daily recommendations, Personal FM, Heartbeat Mode, recommended playlists, radar playlists (Personal Radar family, personalized per account), charts, new albums, recommended artists
-- 🧭 **Explore** — category playlists (curated / official / charts / mood) with infinite scrolling
-- 🎵 **Playback** — AVPlayer engine, Standard to Hi-Res quality (lossless with 黑胶 VIP, automatic fallback), shuffle / repeat one / repeat all, play-next queue, gray track detection
-- 🚗 **CarPlay (iOS, opt-in)** — Now Playing, tabbed library, queue, and search templates ship in the binary; activation requires an [Apple CarPlay audio entitlement](https://developer.apple.com/contact/carplay/), which is not granted to most accounts. Build defaults to disabled so the source tree stays open-source-friendly; see [Enabling CarPlay](#enabling-carplay-ios) below
-- 🔓 **Gray track unblocking** — native implementation of the common unblock sources (pyncmd / Kuwo / Kugou); unavailable or trial-only tracks automatically resolve from third-party sources
-- 🖼 **Immersive now-playing page** — artwork-tinted gradient backdrop, large artwork, big synced lyrics (click the player-bar artwork to open, Esc to close)
-- 📻 **Personal FM** — immersive roaming page with trash / skip
-- 📝 **Lyrics** — glass side panel with line-synced lyrics + translation, click to seek
-- 🪟 **Desktop lyrics** — LyricsX-style floating always-on-top lyric line with translation; draggable, persisted position, visible across Spaces and full-screen apps
-- 📚 **Library** — liked songs, created / subscribed playlists, saved albums, followed artists, recently played, cloud disk
-- ✏️ **Playlist management** — create / delete / subscribe playlists, add / remove tracks, heart songs
-- 🔍 **Search** — aggregate / songs / artists / albums / playlists, trending keyword placeholder
-- ⌨️ **System integration** — media keys / Control Center (Now Playing), scrobbling, playback queue restored across launches
-- ☁️ **iCloud Sync** — hand off playback progress and queues between Mac and iPhone, sync preferences, and share sign-in sessions; works via iCloud Drive shared folders and natively supports sideloaded builds without central servers (see [documentation](docs/icloud-sync/icloud-sync.md))
-- 🌐 **Localization** — English and Simplified Chinese, following the system language; bilingual release notes in Sparkle updates
+- Windows 10 / 11（`x64`）
+- Microsoft Edge WebView2 Runtime（Windows 11 及新版 Windows 10 通常已预装）
 
-## Installation
+### 获取安装包
 
-Requires macOS 15+ (Universal: Apple Silicon and Intel).
+- **方式一（GitHub Actions）**：前往 [Actions → Windows Build](https://github.com/StarrySkyehk/kumone_Windows/actions/workflows/windows.yml)，打开最近一次成功的构建，在页面底部 **Artifacts** 下载 `Kumone-Windows-Installers`，解压后包含：
+  - NSIS 安装包（`*.exe`，推荐）
+  - MSI 安装包（`*.msi`）
+  - 独立可执行文件（`kumone-windows.exe`）
+- **方式二（GitHub Releases）**：推送 `win-v*` 或 `v*` 标签后会自动发布到 [Releases](https://github.com/StarrySkyehk/kumone_Windows/releases)
+- **方式三（自行构建）**：Fork 本仓库后在 `Actions → Windows Build → Run workflow` 即可触发托管的 `windows-latest` 构建
 
-### Homebrew
+---
 
-```bash
-brew install owo-network/brew/kumone --cask
-```
+## CI 自动构建说明
 
-### Manual download
+工作流文件：[`.github/workflows/windows.yml`](.github/workflows/windows.yml)
 
-Download the latest `Kumone-x.y.z.zip` from
-[Releases](https://github.com/missuo/kumone/releases/latest), unzip, and drag
-it into Applications.
+- `core-tests`（`ubuntu-latest`）：运行 `kumone-core` 纯 Rust 单元测试（加密、算术门控、解锁匹配、版本比较）
+- `build-windows`（`windows-latest`）：自动构建并上传 NSIS（`.exe`）与 MSI 安装包
+- 推送 `windows/**` 变更、手动触发或推送 `win-v*` / `v*` 标签时自动执行；标签推送会额外创建 GitHub Release 并附带安装包
 
-The app is signed with a Developer ID certificate and notarized by Apple, with
-built-in Sparkle automatic updates (menu bar: Kumone → Check for Updates…).
+---
 
-### iOS / iPadOS (sideload)
+## 本地开发与构建
 
-Every release ships an **unsigned** `Kumone-iOS-x.y.z.ipa` (iOS 16+). Kumone
-is an unofficial client and will not be on the App Store or TestFlight, so
-install it with a sideloading tool that signs the IPA with your own Apple ID —
-[AltStore](https://altstore.io), [SideStore](https://sidestore.io),
-[Sideloadly](https://sideloadly.io) or Xcode all work. On iOS 26+ the tab bar is the system’s native Liquid Glass; on iOS 16–25 it falls back to a simulated glass bar.
-
-Updating: iOS apps can't replace themselves. Settings → About → **Check for
-Updates** tells you when a newer release exists and links to it; download the
-new IPA and reinstall with the same tool — sign-in state and settings are kept.
-AltStore / SideStore can also track the release automatically: add the source
-<https://github.com/missuo/kumone/releases/latest/download/altstore.json> and
-new versions show up in their update list on their own.
-
-#### In-app auto-update (TrollStore only)
-
-On a device with **[TrollStore](https://github.com/opa334/TrollStore)** (巨魔),
-Kumone updates itself: Settings → About → **Check for Updates** (it also checks
-on launch) downloads the new IPA with a progress ring and hands it to TrollStore
-via `apple-magnifier://install?url=…` for a one-tap, fully automatic install —
-the same mechanism Dopamine uses. This works **only under TrollStore**: a plain
-AltStore/SideStore sideload is signed with a personal certificate and has no way
-to install an IPA on-device, so there it degrades to opening the release page
-for a manual re-sideload.
-
-### Enabling CarPlay (iOS)
-
-CarPlay support is fully implemented in `Sources/Kumone/Core/CarPlay/`, but the
-**default build ships none of it**: no `com.apple.developer.carplay-audio`
-entitlement, no `UISupportsCarPlay`, and no CarPlay scene declaration. Apple
-only grants that entitlement after you submit a CarPlay audio app
-[application](https://developer.apple.com/contact/carplay/), and building with
-it unapproved fails to sign with:
-
-> Entitlement com.apple.developer.carplay-audio not found and could not be
-> included in profile.
-
-So CarPlay is a one-command opt-in instead:
+环境要求：Node.js 20+、Rust stable toolchain、Windows WebView2 Runtime。
 
 ```bash
-make configure-carplay   # enable
-make configure           # back to the default, CarPlay-free build
+# 运行纯 Rust 核心单元测试（可在 Linux / macOS / Windows 上执行）
+cargo test --manifest-path windows/src-tauri/Cargo.toml -p kumone-core
+
+# 前端依赖与构建
+cd windows
+npm ci
+npx tsc --noEmit
+npm run build
+
+# 启动 Tauri 2 开发模式 / 打包 Windows 安装包
+npm run tauri dev
+npm run tauri build -- --bundles nsis,msi
 ```
 
-`make configure-carplay` derives a CarPlay copy of `Config/Info.plist` and
-`Config/KumoneIOS.entitlements` into `ios/Config/Generated/`, then writes
-`ios/Config/CarPlay.local.xcconfig` to point the build at them. All three files
-are untracked, and the Xcode project itself is never modified — so enabling
-CarPlay leaves `git status` clean and produces nothing to review.
+---
 
-Once your developer account has the entitlement approved:
+## 许可协议与免责声明
 
-1. Apply for and obtain the **CarPlay (Audio)** capability for your App ID in
-   [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers/list).
-2. Regenerate the provisioning profile so it carries the new capability.
-3. Run `make configure-carplay`.
-4. `Cmd + Shift + K` and rebuild on a device.
+本项目以 [LGPL-3.0-only](LICENSE) 协议开源（随附 [GPL-3.0](COPYING) 文本），仅供学习交流。
 
-To test without a car, use the CarPlay Simulator: Xcode ▸ Open Developer Tool ▸
-Simulator, then I/O ▸ External Displays ▸ CarPlay.
-
-### TestFlight (iOS)
-
-The sideload build updates itself from GitHub releases (TrollStore hand-off or
-an IPA download), which App Review does not allow. Builds for App Store Connect
-therefore use the `TestFlight` configuration: Release plus
-`ios/Config/TestFlight.xcconfig`, which writes `KumoneDistribution = testflight`
-into Info.plist. `DistributionChannel` reads it at launch and hides the
-in-app updater; everything else is the same binary. Debug and Release are
-untouched, so CI and contributors keep the sideload build.
-
-```bash
-export KUMONE_TEAM_ID=XXXXXXXXXX          # or DEVELOPMENT_TEAM in ios/Config/TestFlight.local.xcconfig
-make testflight                           # archive + export .build/testflight/export/KumoneIOS.ipa
-make testflight UPLOAD=1                  # archive + upload to App Store Connect
-make testflight UPLOAD=1 CARPLAY=1        # once the carplay-audio entitlement is approved
-```
-
-The version comes from the latest `v*` tag and the build number from the commit
-count, the same as the release workflow; override with
-`Scripts/testflight.sh --version 0.4.0 --build 1234`. Set `ASC_KEY_ID`,
-`ASC_ISSUER_ID` and `ASC_KEY_PATH` to an App Store Connect API key for
-unattended provisioning and upload; without them Xcode's signed-in account is
-used. `CARPLAY=1` goes through the same `make configure-carplay` overlay as a
-device build, so it fails to sign until the App ID has the capability.
-
-
-## Building
-
-Requires macOS 15+ and Xcode 26+.
-
-```bash
-swift build                    # compile
-Scripts/build-app.sh           # package the .app (outputs .build/app/Kumone.app)
-Scripts/compile_and_run.sh     # kill → repackage → relaunch
-```
-
-## Architecture
-
-```
-Sources/Kumone/
-├── Core/
-│   ├── API/            # RequestCrypto (weapi/eapi encryption), MusicClient (transport + cookies), MusicAPI (~50 endpoints)
-│   ├── Models/         # unified Track model (tolerates both JSON shapes), lyrics parser
-│   ├── Player/         # PlayerService (queue / shuffle / repeat / FM / URL resolution), UnblockService, NowPlayingManager
-│   ├── Storage/        # AccountStore, SettingsManager, two-tier image cache
-│   └── Sync/           # SyncService (cross-device playback handoff, preferences & login sync via iCloud Drive)
-├── DesignSystem/       # design tokens, button styles (hover scale / row highlight / chips), skeletons, cards, marquee, artwork palette
-└── Features/           # pages + player bar + immersive now-playing + lyrics/queue panels
-```
-
-No third-party API server involved: weapi (double AES-CBC + RSA) and eapi
-(AES-ECB + MD5 digest) encryption are implemented natively in Swift.
-
-## Credits
-
-Kumone is written from scratch in Swift. No code was copied from the projects
-below, but their design and implementation ideas were referenced extensively:
-
-- [YesPlayMusic](https://github.com/qier222/YesPlayMusic) (MIT, © qier222) — feature design, and a reference for their API design conventions
-- [kaset](https://github.com/sozercan/kaset) (MIT, © sozercan) — UI design system, motion, and SwiftPM packaging approach
-- The open-source gray-track unblock server project (LGPL-3.0-only) — a reference for their API design conventions and source matching strategy (`UnblockService.swift` is an independent Swift reimplementation)
-- [LyricsX](https://github.com/ddddxxx/LyricsX) (MPL-2.0, © ddddxxx) — desktop lyrics window design reference (window configuration, screen-factor positioning; `DesktopLyrics.swift` is an independent AppKit implementation)
-
-## License
-
-Licensed under [LGPL-3.0-only](LICENSE) (the [GPL-3.0](COPYING) text is
-included alongside). For learning and personal use only — all music data and
-rights belong to their respective owners and source platforms. No
-downloading, no social features.
+1. 本仓库不包含任何第三方音乐平台的域名、API 地址或版权音频资源。
+2. 音乐数据与版权归各自权利人及音源平台所有；请尊重版权，支持正版。
+3. 请勿在违反当地法律法规的情况下使用本项目。
