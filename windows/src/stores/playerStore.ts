@@ -1,0 +1,558 @@
+import { create } from 'zustand';
+import { backend, isTauri, musicApi } from '../lib/api';
+import { audioEngine } from '../lib/audioEngine';
+import { activeLyricIndex, parseLyricsResponse } from '../lib/lyrics';
+import { normalizeTrack, ParsedLyrics, RepeatMode, Track } from '../types/music';
+import { useAppStore } from './appStore';
+import { useSettingsStore } from './settingsStore';
+
+interface PlayerStore {
+  queue: Track[];
+  currentIndex: number;
+  currentTrack: Track | null;
+  sourceId: number;
+  isPlaying: boolean;
+  isLoading: boolean;
+  isFM: boolean;
+  isHeartbeat: boolean;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  actualQuality: string | null;
+  unblockedSource: string | null;
+  isTrial: boolean;
+  lyrics: ParsedLyrics;
+  activeLyricIdx: number;
+  sleepTimerEnd: number | null; // epoch ms
+  coverColors: [string, string];
+
+  // Actions
+  init: () => Promise<void>;
+  playTrack: (track: Track, queue?: Track[], sourceId?: number, opts?: { fm?: boolean; heartbeat?: boolean }) => Promise<void>;
+  playAtIndex: (index: number) => Promise<void>;
+  playNext: () => Promise<void>;
+  playPrev: () => Promise<void>;
+  togglePlay: () => Promise<void>;
+  seek: (time: number) => void;
+  setVolume: (vol: number) => void;
+  toggleMute: () => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  insertNext: (track: Track) => void;
+  addToQueue: (track: Track) => void;
+  removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
+  startPersonalFM: () => Promise<void>;
+  trashCurrentFM: () => Promise<void>;
+  startHeartbeat: () => Promise<void>;
+  setSleepTimer: (minutes: number | null) => void;
+  setCoverColors: (colors: [string, string]) => void;
+  pushDesktopLyrics: () => void;
+}
+
+let audioListenersAttached = false;
+let sleepTimerHandle: ReturnType<typeof setInterval> | null = null;
+let scrobbleStartedFor: number | null = null;
+let scrobbleFinishedFor: number | null = null;
+let loadGeneration = 0;
+
+function persistSession(state: PlayerStore) {
+  const payload = {
+    queue: state.queue.slice(0, 200),
+    currentIndex: state.currentIndex,
+    currentTime: state.currentTime,
+    volume: state.volume,
+    shuffle: state.shuffle,
+    repeat: state.repeat,
+  };
+  try {
+    localStorage.setItem('kumone.session', JSON.stringify(payload));
+  } catch {}
+  if (isTauri()) {
+    void backend.saveStore('session', payload).catch(() => {});
+  }
+}
+
+function qualityLabel(level: string | null | undefined): string | null {
+  switch (level) {
+    case 'standard': return '标准';
+    case 'higher': return '较高';
+    case 'exhigh': return '极高';
+    case 'lossless': return 'FLAC';
+    case 'hires': return 'Hi-Res';
+    case 'sky': return '沉浸环绕';
+    default: return level ? level.toUpperCase() : null;
+  }
+}
+
+export const usePlayerStore = create<PlayerStore>((set, get) => ({
+  queue: [],
+  currentIndex: -1,
+  currentTrack: null,
+  sourceId: 0,
+  isPlaying: false,
+  isLoading: false,
+  isFM: false,
+  isHeartbeat: false,
+  currentTime: 0,
+  duration: 0,
+  volume: 0.78,
+  muted: false,
+  shuffle: false,
+  repeat: 'all',
+  actualQuality: null,
+  unblockedSource: null,
+  isTrial: false,
+  lyrics: { lines: [], isInstrumental: false, isSynced: true },
+  activeLyricIdx: -1,
+  sleepTimerEnd: null,
+  coverColors: ['#2C2E3B', '#16171E'],
+
+  init: async () => {
+    // Restore session
+    let saved: any = null;
+    if (isTauri()) saved = await backend.loadStore('session').catch(() => null);
+    if (!saved) {
+      try {
+        const raw = localStorage.getItem('kumone.session');
+        if (raw) saved = JSON.parse(raw);
+      } catch {}
+    }
+    if (saved) {
+      const vol = typeof saved.volume === 'number' ? saved.volume : 0.78;
+      audioEngine.setVolume(vol);
+      const q: Track[] = Array.isArray(saved.queue) ? saved.queue : [];
+      const idx =
+        typeof saved.currentIndex === 'number' && saved.currentIndex >= 0 && saved.currentIndex < q.length
+          ? saved.currentIndex
+          : q.length > 0
+            ? 0
+            : -1;
+      set({
+        queue: q,
+        currentIndex: idx,
+        currentTrack: idx >= 0 ? q[idx] : null,
+        volume: vol,
+        shuffle: Boolean(saved.shuffle),
+        repeat: saved.repeat === 'one' || saved.repeat === 'off' ? saved.repeat : 'all',
+        duration: idx >= 0 ? q[idx].durationMS / 1000 : 0,
+      });
+      if (idx >= 0 && q[idx]?.id && isTauri()) {
+        backend.songLyric(q[idx].id).then((raw) => {
+          set({ lyrics: parseLyricsResponse(raw) });
+        }).catch(() => {});
+      }
+    }
+
+    if (!audioListenersAttached) {
+      audioListenersAttached = true;
+      const audio = audioEngine.element;
+
+      audio.addEventListener('timeupdate', () => {
+        const t = audio.currentTime || 0;
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : get().duration;
+        const st = get();
+        const nextIdx = activeLyricIndex(st.lyrics, t);
+        set({ currentTime: t, duration: dur, activeLyricIdx: nextIdx });
+        st.pushDesktopLyrics();
+
+        // Scrobble finish when >= 60% or >= 120s listened
+        const settings = useSettingsStore.getState();
+        if (
+          settings.scrobbleEnabled &&
+          isTauri() &&
+          st.currentTrack &&
+          !st.currentTrack.programID &&
+          scrobbleFinishedFor !== st.currentTrack.id &&
+          dur > 20 &&
+          (t >= Math.min(dur * 0.6, 120))
+        ) {
+          scrobbleFinishedFor = st.currentTrack.id;
+          void backend.scrobbleFinish(st.currentTrack.id, st.sourceId, Math.floor(t)).catch(() => {});
+        }
+      });
+
+      audio.addEventListener('play', () => {
+        set({ isPlaying: true });
+        if (isTauri()) void backend.updateMediaPlayback(true, audio.currentTime || 0).catch(() => {});
+        get().pushDesktopLyrics();
+      });
+
+      audio.addEventListener('pause', () => {
+        set({ isPlaying: false });
+        if (isTauri()) void backend.updateMediaPlayback(false, audio.currentTime || 0).catch(() => {});
+        persistSession(get());
+        get().pushDesktopLyrics();
+      });
+
+      audio.addEventListener('ended', () => {
+        const st = get();
+        if (st.repeat === 'one') {
+          audioEngine.seek(0);
+          void audioEngine.resume().catch(() => {});
+        } else {
+          void st.playNext();
+        }
+      });
+
+      audio.addEventListener('error', () => {
+        const st = get();
+        if (st.currentTrack && !st.isLoading) {
+          useAppStore.getState().toast(`播放出错：${st.currentTrack.name}`, 'error');
+        }
+      });
+    }
+
+    if (!sleepTimerHandle) {
+      sleepTimerHandle = setInterval(() => {
+        const end = get().sleepTimerEnd;
+        if (end && Date.now() >= end) {
+          audioEngine.pause();
+          set({ sleepTimerEnd: null });
+          useAppStore.getState().toast('定时关闭已触发，播放已暂停', 'info');
+        }
+      }, 1000);
+    }
+  },
+
+  playTrack: async (track, queue, sourceId = 0, opts) => {
+    const newQueue = queue && queue.length > 0 ? queue : [track];
+    const idx = Math.max(0, newQueue.findIndex((t) => t.id === track.id));
+    set({
+      queue: newQueue,
+      currentIndex: idx,
+      sourceId,
+      isFM: Boolean(opts?.fm),
+      isHeartbeat: Boolean(opts?.heartbeat),
+    });
+    await get().playAtIndex(idx);
+  },
+
+  playAtIndex: async (index) => {
+    const st = get();
+    if (index < 0 || index >= st.queue.length) return;
+    const track = st.queue[index];
+    const gen = ++loadGeneration;
+    const settings = useSettingsStore.getState();
+
+    set({
+      currentIndex: index,
+      currentTrack: track,
+      isLoading: true,
+      currentTime: 0,
+      duration: track.durationMS / 1000,
+      actualQuality: null,
+      unblockedSource: null,
+      isTrial: false,
+      lyrics: { lines: [], isInstrumental: false, isSynced: true },
+      activeLyricIdx: -1,
+    });
+    persistSession(get());
+
+    // Fetch lyrics in parallel
+    if (isTauri() && !track.programID) {
+      backend.songLyric(track.id).then((raw) => {
+        if (loadGeneration === gen) {
+          set({ lyrics: parseLyricsResponse(raw) });
+          get().pushDesktopLyrics();
+        }
+      }).catch(() => {});
+    }
+
+    // Resolve playback URL
+    let streamUrl: string | null = null;
+    let resolvedQuality: string | null = null;
+    let unblockedBy: string | null = null;
+    let trial = false;
+
+    if (isTauri()) {
+      try {
+        const res = await backend.songUrl([track.id], settings.audioQuality);
+        const item = res?.data?.[0];
+        if (item?.url && !item?.freeTrialInfo) {
+          streamUrl = String(item.url).replace(/^http:\/\//, 'https://');
+          resolvedQuality = qualityLabel(item.level ?? settings.audioQuality);
+        } else if (item?.url && item?.freeTrialInfo) {
+          streamUrl = String(item.url).replace(/^http:\/\//, 'https://');
+          resolvedQuality = qualityLabel(item.level ?? 'standard');
+          trial = true;
+        }
+      } catch {}
+
+      // Fallback to unblock service when unavailable or trial-only
+      if ((!streamUrl || trial) && settings.unblockEnabled) {
+        try {
+          const unblocked = await backend.resolveUnblock(
+            {
+              id: track.id,
+              name: track.name,
+              artist: track.artists[0]?.name ?? '',
+              duration_ms: track.durationMS,
+              is_program: Boolean(track.programID),
+            },
+            settings.unblockOrder
+          );
+          if (unblocked?.url) {
+            streamUrl = unblocked.url;
+            unblockedBy = unblocked.display_name;
+            resolvedQuality = '解锁音源';
+            trial = false;
+          }
+        } catch {}
+      }
+    }
+
+    if (loadGeneration !== gen) return;
+
+    if (!streamUrl) {
+      set({ isLoading: false, isPlaying: false });
+      useAppStore.getState().toast(`暂无可用音源：${track.name}`, 'error');
+      return;
+    }
+
+    set({
+      actualQuality: resolvedQuality,
+      unblockedSource: unblockedBy,
+      isTrial: trial,
+      isLoading: false,
+    });
+
+    // Try playing directly (guaranteed sound even if CDN lacks CORS headers).
+    // If EQ is enabled, only attach CORS graph when safe.
+    try {
+      await audioEngine.loadAndPlay(streamUrl, false);
+    } catch {
+      set({ isPlaying: false });
+    }
+
+    if (isTauri()) {
+      void backend.updateMediaMetadata({
+        title: track.name,
+        artist: track.artists.map((a) => a.name).join(' / '),
+        album: track.album?.name ?? '',
+        coverUrl: track.album?.picUrl ?? null,
+        durationSecs: track.durationMS / 1000,
+      }).catch(() => {});
+
+      if (settings.scrobbleEnabled && !track.programID && scrobbleStartedFor !== track.id) {
+        scrobbleStartedFor = track.id;
+        scrobbleFinishedFor = null;
+        void backend.scrobbleStart(track.id, st.sourceId).catch(() => {});
+      }
+    }
+    get().pushDesktopLyrics();
+  },
+
+  playNext: async () => {
+    const st = get();
+    if (st.queue.length === 0) return;
+
+    // In Personal FM mode, fetch fresh batch when reaching the end
+    if (st.isFM && st.currentIndex >= st.queue.length - 1 && isTauri()) {
+      try {
+        const more = (await musicApi.personalFM()).map(normalizeTrack);
+        if (more.length > 0) {
+          const nextQueue = [...st.queue, ...more];
+          set({ queue: nextQueue });
+          await get().playAtIndex(st.currentIndex + 1);
+          return;
+        }
+      } catch {}
+    }
+
+    if (st.shuffle && st.queue.length > 1) {
+      let nextIdx = st.currentIndex;
+      while (nextIdx === st.currentIndex) {
+        nextIdx = Math.floor(Math.random() * st.queue.length);
+      }
+      await st.playAtIndex(nextIdx);
+      return;
+    }
+
+    const nextIdx = st.currentIndex + 1;
+    if (nextIdx < st.queue.length) {
+      await st.playAtIndex(nextIdx);
+    } else if (st.repeat === 'all') {
+      await st.playAtIndex(0);
+    } else {
+      audioEngine.pause();
+    }
+  },
+
+  playPrev: async () => {
+    const st = get();
+    if (st.queue.length === 0) return;
+    if (st.currentTime > 3) {
+      st.seek(0);
+      return;
+    }
+    const prevIdx = st.currentIndex - 1;
+    if (prevIdx >= 0) {
+      await st.playAtIndex(prevIdx);
+    } else if (st.repeat === 'all') {
+      await st.playAtIndex(st.queue.length - 1);
+    }
+  },
+
+  togglePlay: async () => {
+    const st = get();
+    if (!st.currentTrack) return;
+    if (st.isPlaying) {
+      audioEngine.pause();
+    } else {
+      if (!audioEngine.element.src) {
+        await st.playAtIndex(st.currentIndex);
+      } else {
+        await audioEngine.resume().catch(() => {});
+      }
+    }
+  },
+
+  seek: (time) => {
+    audioEngine.seek(time);
+    set({ currentTime: time, activeLyricIdx: activeLyricIndex(get().lyrics, time) });
+    if (isTauri()) void backend.updateMediaPlayback(get().isPlaying, time).catch(() => {});
+    get().pushDesktopLyrics();
+  },
+
+  setVolume: (vol) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    audioEngine.setVolume(clamped);
+    set({ volume: clamped, muted: clamped === 0 });
+    persistSession(get());
+  },
+
+  toggleMute: () => {
+    const st = get();
+    if (st.muted) {
+      const restore = st.volume > 0 ? st.volume : 0.7;
+      audioEngine.setVolume(restore);
+      set({ muted: false, volume: restore });
+    } else {
+      audioEngine.setVolume(0);
+      set({ muted: true });
+    }
+  },
+
+  toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
+
+  cycleRepeat: () => {
+    const order: RepeatMode[] = ['all', 'one', 'off'];
+    const cur = get().repeat;
+    set({ repeat: order[(order.indexOf(cur) + 1) % order.length] });
+  },
+
+  insertNext: (track) => {
+    const st = get();
+    const copy = st.queue.filter((t) => t.id !== track.id);
+    const curIdx = st.currentTrack ? copy.findIndex((t) => t.id === st.currentTrack!.id) : -1;
+    copy.splice(curIdx + 1, 0, track);
+    set({ queue: copy, currentIndex: curIdx });
+    useAppStore.getState().toast(`已设为下一首播放：${track.name}`, 'success');
+    persistSession(get());
+  },
+
+  addToQueue: (track) => {
+    const st = get();
+    if (st.queue.some((t) => t.id === track.id)) return;
+    set({ queue: [...st.queue, track] });
+    useAppStore.getState().toast(`已加入播放队列：${track.name}`, 'success');
+    persistSession(get());
+  },
+
+  removeFromQueue: (index) => {
+    const st = get();
+    const copy = [...st.queue];
+    copy.splice(index, 1);
+    let nextIdx = st.currentIndex;
+    if (index < st.currentIndex) nextIdx -= 1;
+    else if (index === st.currentIndex) nextIdx = Math.min(nextIdx, copy.length - 1);
+    set({ queue: copy, currentIndex: nextIdx });
+    persistSession(get());
+  },
+
+  clearQueue: () => {
+    audioEngine.pause();
+    set({ queue: [], currentIndex: -1, currentTrack: null, isPlaying: false, currentTime: 0, duration: 0 });
+    persistSession(get());
+  },
+
+  startPersonalFM: async () => {
+    try {
+      const list = (await musicApi.personalFM()).map(normalizeTrack);
+      if (list.length > 0) {
+        await get().playTrack(list[0], list, 0, { fm: true });
+      }
+    } catch (e: any) {
+      useAppStore.getState().toast(e?.message || '获取私人漫游失败', 'error');
+    }
+  },
+
+  trashCurrentFM: async () => {
+    const cur = get().currentTrack;
+    if (!cur) return;
+    void musicApi.fmTrash(cur.id).catch(() => {});
+    useAppStore.getState().toast('已移出推荐，切换下一首', 'info');
+    await get().playNext();
+  },
+
+  startHeartbeat: async () => {
+    const app = useAppStore.getState();
+    if (!app.profile || !app.likedPlaylistId) {
+      app.setLoginOpen(true);
+      return;
+    }
+    try {
+      const detail = await musicApi.playlistDetail(app.likedPlaylistId);
+      const tracks: Track[] = (detail?.playlist?.tracks ?? []).map(normalizeTrack);
+      if (tracks.length === 0) {
+        app.toast('我喜欢的音乐里还没有歌曲', 'info');
+        return;
+      }
+      const seed = tracks[Math.floor(Math.random() * tracks.length)];
+      const list = (await musicApi.intelligenceList(seed.id, app.likedPlaylistId)).map(normalizeTrack);
+      if (list.length > 0) {
+        await get().playTrack(list[0], list, app.likedPlaylistId, { heartbeat: true });
+        app.toast('已开启心动模式', 'success');
+      }
+    } catch (e: any) {
+      app.toast(e?.message || '开启心动模式失败', 'error');
+    }
+  },
+
+  setSleepTimer: (minutes) => {
+    if (!minutes) {
+      set({ sleepTimerEnd: null });
+      useAppStore.getState().toast('已取消定时关闭', 'info');
+      return;
+    }
+    set({ sleepTimerEnd: Date.now() + minutes * 60_000 });
+    useAppStore.getState().toast(`将在 ${minutes} 分钟后暂停播放`, 'success');
+  },
+
+  setCoverColors: (coverColors) => set({ coverColors }),
+
+  pushDesktopLyrics: () => {
+    if (!isTauri()) return;
+    const st = get();
+    const dl = useSettingsStore.getState().desktopLyrics;
+    if (!dl.visible) return;
+    const curLine = st.activeLyricIdx >= 0 ? st.lyrics.lines[st.activeLyricIdx] : null;
+    const nextLine =
+      st.activeLyricIdx >= 0 && st.activeLyricIdx + 1 < st.lyrics.lines.length
+        ? st.lyrics.lines[st.activeLyricIdx + 1]
+        : null;
+    void backend.syncDesktopLyrics({
+      trackTitle: st.currentTrack?.name ?? 'Kumone',
+      artist: st.currentTrack?.artists.map((a) => a.name).join(' / ') ?? '',
+      isPlaying: st.isPlaying,
+      currentTime: st.currentTime,
+      currentLine: curLine,
+      nextLine,
+      settings: dl,
+    });
+  },
+}));

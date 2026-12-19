@@ -1,0 +1,20 @@
+[package]
+name = "kumone-core"
+version = "0.4.2"
+edition = "2021"
+license = "LGPL-3.0-only"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+aes = "0.8"
+md5 = "0.7"
+hex = "0.4"
+rand = "0.8"
+regex = "1"
+urlencoding = "2"
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
+thiserror = "2"
+dirs = "6"

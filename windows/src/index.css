@@ -1,0 +1,251 @@
+@import "tailwindcss";
+
+@theme {
+  --color-accent: #EC4949;
+  --color-accent-deep: #C92929;
+  --color-accent-start: #F85B5B;
+}
+
+:root {
+  --km-bg: #F6F6F8;
+  --km-surface: rgba(255, 255, 255, 0.78);
+  --km-surface-strong: rgba(255, 255, 255, 0.9);
+  --km-sidebar: rgba(242, 242, 246, 0.82);
+  --km-player-bar: rgba(255, 255, 255, 0.8);
+  --km-card-hover: rgba(0, 0, 0, 0.045);
+  --km-card-active: rgba(0, 0, 0, 0.075);
+  --km-border: rgba(0, 0, 0, 0.07);
+  --km-border-strong: rgba(0, 0, 0, 0.12);
+  --km-text: #111114;
+  --km-text-secondary: rgba(17, 17, 20, 0.62);
+  --km-text-tertiary: rgba(17, 17, 20, 0.38);
+  --km-accent: #EC4949;
+  --km-accent-deep: #C92929;
+  --km-accent-soft: rgba(236, 73, 73, 0.12);
+  --km-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --km-shadow-card: 0 6px 20px rgba(0, 0, 0, 0.08);
+  --km-shimmer-a: rgba(0, 0, 0, 0.05);
+  --km-shimmer-b: rgba(0, 0, 0, 0.1);
+}
+
+.dark {
+  --km-bg: #121215;
+  --km-surface: rgba(30, 30, 36, 0.78);
+  --km-surface-strong: rgba(34, 34, 41, 0.92);
+  --km-sidebar: rgba(24, 24, 29, 0.86);
+  --km-player-bar: rgba(32, 32, 39, 0.84);
+  --km-card-hover: rgba(255, 255, 255, 0.065);
+  --km-card-active: rgba(255, 255, 255, 0.11);
+  --km-border: rgba(255, 255, 255, 0.08);
+  --km-border-strong: rgba(255, 255, 255, 0.15);
+  --km-text: #F5F5F7;
+  --km-text-secondary: rgba(245, 245, 247, 0.64);
+  --km-text-tertiary: rgba(245, 245, 247, 0.38);
+  --km-accent: #F05252;
+  --km-accent-deep: #D93030;
+  --km-accent-soft: rgba(240, 82, 82, 0.18);
+  --km-shadow-float: 0 14px 40px rgba(0, 0, 0, 0.48), 0 2px 10px rgba(0, 0, 0, 0.28);
+  --km-shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --km-shimmer-a: rgba(255, 255, 255, 0.06);
+  --km-shimmer-b: rgba(255, 255, 255, 0.12);
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  color: var(--km-text);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+html.lyrics-window, html.lyrics-window body, html.lyrics-window #root {
+  background: transparent !important;
+}
+
+.app-shell {
+  background: var(--km-bg);
+  color: var(--km-text);
+}
+
+.glass-sidebar {
+  background: var(--km-sidebar);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+
+.glass-panel {
+  background: var(--km-surface);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  box-shadow: var(--km-shadow-float);
+}
+
+.glass-player-bar {
+  background: var(--km-player-bar);
+  backdrop-filter: blur(30px) saturate(190%);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  box-shadow: var(--km-shadow-float);
+  border: 1px solid var(--km-border);
+}
+
+.accent-capsule {
+  background: linear-gradient(135deg, #F85B5B 0%, #EC4949 55%, #D93030 100%);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(236, 73, 73, 0.34);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.16s ease, box-shadow 0.16s ease;
+}
+
+.accent-capsule:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow: 0 6px 18px rgba(236, 73, 73, 0.42);
+}
+
+.accent-capsule:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.accent-capsule:disabled {
+  background: var(--km-card-active);
+  color: var(--km-text-tertiary);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Custom sleek scrollbars */
+.km-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.km-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.km-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.km-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.km-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--km-border-strong);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Shimmer loading skeleton */
+@keyframes km-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.km-shimmer {
+  background: linear-gradient(90deg, var(--km-shimmer-a) 25%, var(--km-shimmer-b) 50%, var(--km-shimmer-a) 75%);
+  background-size: 200% 100%;
+  animation: km-shimmer 1.5s infinite linear;
+}
+
+/* Vinyl spin animation */
+@keyframes km-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.km-vinyl-spin {
+  animation: km-spin 24s linear infinite;
+}
+
+.km-vinyl-paused {
+  animation-play-state: paused;
+}
+
+/* Marquee scroll */
+@keyframes km-marquee {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--marquee-dist, 0px)); }
+}
+
+.km-marquee {
+  animation: km-marquee var(--marquee-dur, 10s) linear infinite alternate;
+}
+
+/* Slide/fade transitions */
+@keyframes km-slide-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes km-slide-in-right {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes km-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes km-pop-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.animate-slide-up { animation: km-slide-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-slide-in-right { animation: km-slide-in-right 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-fade-in { animation: km-fade-in 0.2s ease forwards; }
+.animate-pop-in { animation: km-pop-in 0.22s cubic-bezier(0.2, 0.9, 0.25, 1) forwards; }
+
+/* Range slider styling */
+input[type="range"].km-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].km-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+}
+
+input[type="range"].km-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  margin-top: -4px;
+  transition: transform 0.12s ease;
+}
+
+input[type="range"].km-range:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+/* Desktop lyrics text outline for readability over any wallpaper */
+.lyrics-stroke {
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.55),
+    0 0 2px rgba(0, 0, 0, 0.75);
+}
+
+/* Karaoke wipe line */
+.karaoke-text {
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
