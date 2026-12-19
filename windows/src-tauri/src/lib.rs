@@ -186,8 +186,13 @@ async fn subscribe_artist(
 }
 
 #[tauri::command]
-async fn scrobble_start(state: State<'_, AppState>, track_id: i64, source_id: i64) {
+async fn scrobble_start(
+    state: State<'_, AppState>,
+    track_id: i64,
+    source_id: i64,
+) -> Result<(), String> {
     api::scrobble_start(&state.core.client, track_id, source_id).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -196,8 +201,9 @@ async fn scrobble_finish(
     track_id: i64,
     source_id: i64,
     seconds: i64,
-) {
+) -> Result<(), String> {
     api::scrobble_finish(&state.core.client, track_id, source_id, seconds).await;
+    Ok(())
 }
 
 #[tauri::command]
