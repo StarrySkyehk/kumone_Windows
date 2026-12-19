@@ -184,7 +184,7 @@ export const CustomSourcesSection: React.FC = () => {
                     </span>
                     {isCustom && (
                       <span className="flex-shrink-0 text-[9px] px-1.5 py-px rounded bg-[var(--km-accent-soft)] text-[var(--km-accent)] font-semibold">
-                        LX{rec!.metadata.version ? ` v${rec!.metadata.version}` : ''}
+                        LX{rec!.metadata.version ? ` v${rec!.metadata.version.replace(/^[vV]+/, '')}` : ''}
                       </span>
                     )}
                     {alert && (
@@ -351,7 +351,7 @@ export const CustomSourcesSection: React.FC = () => {
                   <h3 className="text-[16px] font-bold truncate">{detailRecord.metadata.name}</h3>
                 </div>
                 <div className="text-[12px] text-[var(--km-text-secondary)] mt-1">
-                  {detailRecord.metadata.version && `v${detailRecord.metadata.version}`}
+                  {detailRecord.metadata.version && `v${detailRecord.metadata.version.replace(/^[vV]+/, '')}`}
                   {detailRecord.metadata.author && ` · ${detailRecord.metadata.author}`}
                   {` · 导入于 ${formatDate(detailRecord.importedAt)}`}
                 </div>

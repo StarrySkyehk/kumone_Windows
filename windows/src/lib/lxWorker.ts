@@ -551,9 +551,36 @@ function installLx(scriptInfo: any) {
     configurable: false,
     enumerable: true,
   });
-  (globalThis as any).window = globalThis;
-  (globalThis as any).self = globalThis;
-  (globalThis as any).Buffer = { from: bufferFrom };
+  if (!('window' in globalThis)) {
+    (globalThis as any).window = globalThis;
+  }
+  if (!('Buffer' in globalThis)) {
+    (globalThis as any).Buffer = {
+      from: bufferFrom,
+      isBuffer: (x: unknown) => x instanceof LxBuffer,
+      alloc: (size: number, fill = 0) => {
+        const u8 = new Uint8Array(Math.max(0, Math.floor(Number(size) || 0)));
+        if (fill) u8.fill(Number(fill) & 0xff);
+        return asBuffer(u8);
+      },
+      concat: (list: unknown[], totalLength?: number) => {
+        const bufs = list.map(toU8);
+        const len =
+          typeof totalLength === 'number'
+            ? totalLength
+            : bufs.reduce((sum, b) => sum + b.length, 0);
+        const out = new Uint8Array(len);
+        let offset = 0;
+        for (const b of bufs) {
+          if (offset >= len) break;
+          const slice = offset + b.length > len ? b.subarray(0, len - offset) : b;
+          out.set(slice, offset);
+          offset += slice.length;
+        }
+        return asBuffer(out);
+      },
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
