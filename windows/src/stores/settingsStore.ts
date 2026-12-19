@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS: SettingsState = {
   audioQuality: 'lossless',
   unblockEnabled: true,
   unblockOrder: ['pyncmd', 'kugou', 'kuwo'],
+  enabledBuiltInSources: ['pyncmd', 'kugou', 'kuwo'],
   showHotSearch: true,
   showTranslation: true,
   showRomaji: false,
@@ -61,7 +62,7 @@ interface SettingsStore extends SettingsState {
   setAppearance: (mode: AppearanceMode) => void;
   setLocale: (locale: AppLocale) => void;
   setAudioQuality: (q: AudioQuality) => void;
-  setUnblockOrder: (order: AudioSourceID[]) => void;
+  setUnblockOrder: (order: string[]) => void;
   setNowPlayingLayout: (layout: NowPlayingLayout) => void;
 }
 
@@ -72,6 +73,7 @@ function persistSettings(state: SettingsState) {
     audioQuality: state.audioQuality,
     unblockEnabled: state.unblockEnabled,
     unblockOrder: state.unblockOrder,
+    enabledBuiltInSources: state.enabledBuiltInSources,
     showHotSearch: state.showHotSearch,
     showTranslation: state.showTranslation,
     showRomaji: state.showRomaji,
@@ -118,6 +120,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         ...DEFAULT_SETTINGS.eq,
         ...(loaded?.eq ?? {}),
       },
+      enabledBuiltInSources: Array.isArray(loaded?.enabledBuiltInSources)
+        ? loaded.enabledBuiltInSources
+        : DEFAULT_SETTINGS.enabledBuiltInSources,
     };
     set({ ...merged, hydrated: true });
     applyAppearance(merged.appearance);

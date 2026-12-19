@@ -4,7 +4,9 @@ import { audioEngine } from '../lib/audioEngine';
 import { activeLyricIndex, parseLyricsResponse } from '../lib/lyrics';
 import { normalizeTrack, ParsedLyrics, RepeatMode, Track } from '../types/music';
 import { useAppStore } from './appStore';
+import { useCustomSourceStore } from './customSourceStore';
 import { useSettingsStore } from './settingsStore';
+import { customSourceHost } from '../lib/customSourceHost';
 
 interface PlayerStore {
   queue: Track[];
@@ -282,26 +284,50 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         }
       } catch {}
 
-      // Fallback to unblock service when unavailable or trial-only
+      // Fallback to unblock sources (built-in + imported LX custom scripts) in user order
       if ((!streamUrl || trial) && settings.unblockEnabled) {
-        try {
-          const unblocked = await backend.resolveUnblock(
-            {
-              id: track.id,
-              name: track.name,
-              artist: track.artists[0]?.name ?? '',
-              duration_ms: track.durationMS,
-              is_program: Boolean(track.programID),
-            },
-            settings.unblockOrder
-          );
-          if (unblocked?.url) {
-            streamUrl = unblocked.url;
-            unblockedBy = unblocked.display_name;
-            resolvedQuality = '解锁音源';
-            trial = false;
+        const csStore = useCustomSourceStore.getState();
+        const orderedIds = csStore.effectiveOrder();
+        const builtInSet = new Set<string>(settings.enabledBuiltInSources);
+
+        for (const sourceId of orderedIds) {
+          if (loadGeneration !== gen) return;
+          if (sourceId.startsWith('custom:')) {
+            const cid = sourceId.slice('custom:'.length);
+            const record = csStore.records.find((r) => r.id === cid);
+            if (!record || !record.isEnabled || track.programID) continue;
+            try {
+              const url = await customSourceHost.resolve(record, track, settings.audioQuality);
+              if (url) {
+                streamUrl = url;
+                unblockedBy = record.metadata.name;
+                resolvedQuality = '自定义音源';
+                trial = false;
+                break;
+              }
+            } catch {}
+          } else if (builtInSet.has(sourceId)) {
+            try {
+              const unblocked = await backend.resolveUnblock(
+                {
+                  id: track.id,
+                  name: track.name,
+                  artist: track.artists[0]?.name ?? '',
+                  duration_ms: track.durationMS,
+                  is_program: Boolean(track.programID),
+                },
+                [sourceId]
+              );
+              if (unblocked?.url) {
+                streamUrl = unblocked.url;
+                unblockedBy = unblocked.display_name;
+                resolvedQuality = '解锁音源';
+                trial = false;
+                break;
+              }
+            } catch {}
           }
-        } catch {}
+        }
       }
     }
 

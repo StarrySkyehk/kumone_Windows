@@ -4,6 +4,7 @@ import { isTauri } from './lib/api';
 import { currentRoute, useAppStore } from './stores/appStore';
 import { usePlayerStore } from './stores/playerStore';
 import { useSettingsStore } from './stores/settingsStore';
+import { useCustomSourceStore } from './stores/customSourceStore';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { PlayerBar } from './components/PlayerBar';
@@ -36,11 +37,13 @@ export const App: React.FC = () => {
   const app = useAppStore();
   const route = currentRoute(app);
   const hydrateSettings = useSettingsStore((s) => s.hydrate);
+  const hydrateCustomSources = useCustomSourceStore((s) => s.hydrate);
   const initPlayer = usePlayerStore((s) => s.init);
 
   useEffect(() => {
     void (async () => {
       await hydrateSettings();
+      await hydrateCustomSources();
       await initPlayer();
       await app.bootstrap();
     })();

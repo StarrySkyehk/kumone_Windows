@@ -248,7 +248,8 @@ export interface SettingsState {
   locale: AppLocale;
   audioQuality: AudioQuality;
   unblockEnabled: boolean;
-  unblockOrder: AudioSourceID[];
+  unblockOrder: string[];
+  enabledBuiltInSources: AudioSourceID[];
   showHotSearch: boolean;
   showTranslation: boolean;
   showRomaji: boolean;

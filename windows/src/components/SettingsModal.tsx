@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   Download,
   LogOut,
@@ -15,13 +13,8 @@ import { formatBytes } from '../lib/format';
 import { getStrings } from '../lib/i18n';
 import { useAppStore } from '../stores/appStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { AppearanceMode, AudioQuality, AudioSourceID } from '../types/music';
-
-const SOURCE_LABELS: Record<AudioSourceID, string> = {
-  pyncmd: 'pyncmd（直连 ID 匹配）',
-  kugou: '酷狗音乐',
-  kuwo: '酷我音乐',
-};
+import { AppearanceMode, AudioQuality } from '../types/music';
+import { CustomSourcesSection } from './CustomSourcesSection';
 
 export const SettingsModal: React.FC = () => {
   const { settingsOpen, setSettingsOpen, profile, setLoginOpen, logout, setUpstreamConfigured, toast } =
@@ -38,14 +31,6 @@ export const SettingsModal: React.FC = () => {
   }, [settingsOpen]);
 
   if (!settingsOpen) return null;
-
-  const moveSource = (idx: number, dir: -1 | 1) => {
-    const next = [...s.unblockOrder];
-    const target = idx + dir;
-    if (target < 0 || target >= next.length) return;
-    [next[idx], next[target]] = [next[target], next[idx]];
-    s.setUnblockOrder(next);
-  };
 
   const handleClearCache = async () => {
     if (!isTauri()) return;
@@ -178,39 +163,7 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => s.update({ unblockEnabled: v })}
               />
             </Row>
-            {s.unblockEnabled && (
-              <div className="px-3.5 pb-3 pt-1 space-y-1.5">
-                <div className="text-[11.5px] text-[var(--km-text-tertiary)] mb-1">
-                  音源优先级（从上到下依次尝试）
-                </div>
-                {s.unblockOrder.map((id, idx) => (
-                  <div
-                    key={id}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--km-card-hover)]"
-                  >
-                    <span className="text-[12.5px] font-medium">
-                      {idx + 1}. {SOURCE_LABELS[id]}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        disabled={idx === 0}
-                        onClick={() => moveSource(idx, -1)}
-                        className="p-1 rounded hover:bg-[var(--km-card-active)] disabled:opacity-30 cursor-pointer"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        disabled={idx === s.unblockOrder.length - 1}
-                        onClick={() => moveSource(idx, 1)}
-                        className="p-1 rounded hover:bg-[var(--km-card-active)] disabled:opacity-30 cursor-pointer"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            {s.unblockEnabled && <CustomSourcesSection />}
           </Section>
 
           {/* Lyrics & Desktop Lyrics */}

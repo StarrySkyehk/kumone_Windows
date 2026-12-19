@@ -85,6 +85,35 @@ export const backend = {
     track: { id: number; name: string; artist: string; duration_ms: number; is_program?: boolean },
     order: string[]
   ) => safeInvoke<ResolvedAudioSource | null>('resolve_unblock', { track, order }),
+  customSourcesList: () => safeInvoke<any[]>('custom_sources_list'),
+  customSourceGetScript: (id: string) => safeInvoke<string>('custom_source_get_script', { id }),
+  customSourceImportText: (script: string, originUrl?: string | null, fallbackName?: string | null) =>
+    safeInvoke<any>('custom_source_import_text', { script, originUrl: originUrl ?? null, fallbackName: fallbackName ?? null }),
+  customSourceImportUrl: (url: string) => safeInvoke<any>('custom_source_import_url', { url }),
+  customSourceSetEnabled: (id: string, enabled: boolean) =>
+    safeInvoke<void>('custom_source_set_enabled', { id, enabled }),
+  customSourceRemove: (id: string) => safeInvoke<void>('custom_source_remove', { id }),
+  customSourceHttp: (req: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    bodyBase64?: string | null;
+    timeoutMs?: number;
+  }) =>
+    safeInvoke<{
+      statusCode: number;
+      statusMessage: string;
+      headers: Record<string, string>;
+      rawBase64: string;
+    }>('custom_source_http', { req }),
+  customSourceLookup: (
+    source: 'kw' | 'kg',
+    track: { id: number; name: string; artist: string; duration_ms: number; is_program?: boolean }
+  ) =>
+    safeInvoke<{ source: string; songmid: string; hash?: string | null; albumId?: string | null } | null>(
+      'custom_source_lookup',
+      { source, track }
+    ),
   buildShareUrl: (kind: 'song' | 'playlist' | 'album' | 'artist' | 'radio', id: number) =>
     safeInvoke<string | null>('build_share_url', { kind, id }),
 

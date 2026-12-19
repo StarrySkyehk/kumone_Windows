@@ -43,7 +43,7 @@ export const TrackList: React.FC<TrackListProps> = ({
   const { likedIds, toggleLike, navigate, setCommentsTrack, setAddToPlaylistTrack, toast } =
     useAppStore();
   const { currentTrack, isPlaying, playTrack, insertNext, addToQueue } = usePlayerStore();
-  const locale = useSettingsStore((s) => s.locale);
+  const { locale, unblockEnabled } = useSettingsStore();
   const t = getStrings(locale);
   const [menuTrack, setMenuTrack] = useState<{ track: Track; x: number; y: number } | null>(null);
 
@@ -73,10 +73,10 @@ export const TrackList: React.FC<TrackListProps> = ({
                 isCurrent
                   ? 'bg-[var(--km-accent-soft)]'
                   : 'hover:bg-[var(--km-card-hover)]'
-              } ${grey ? 'opacity-55' : ''}`}
+              } ${grey && !unblockEnabled ? 'opacity-70' : ''}`}
             >
               {/* Index / Play button */}
-              <div className="w-7 flex-shrink-0 flex items-center justify-center text-[12px] tabular-nums text-[var(--km-text-tertiary)]">
+              <div className="w-7 flex-shrink-0 flex items-center justify-center text-[12px] tabular-nums text-[var(--km-text-secondary)]">
                 <button
                   onClick={() => void playTrack(track, tracks, sourceId)}
                   className="hidden group-hover:flex items-center justify-center w-6 h-6 rounded-full hover:bg-[var(--km-card-active)] cursor-pointer text-[var(--km-text)]"
@@ -110,12 +110,12 @@ export const TrackList: React.FC<TrackListProps> = ({
                     {track.name}
                   </span>
                   {track.alias?.[0] && (
-                    <span className="text-[12px] text-[var(--km-text-tertiary)] truncate hidden sm:inline">
+                    <span className="text-[12px] text-[var(--km-text-secondary)] truncate hidden sm:inline">
                       ({track.alias[0]})
                     </span>
                   )}
                   {track.fee === 1 && (
-                    <span className="flex-shrink-0 text-[9px] font-bold px-1 py-px rounded border border-[var(--km-accent)]/60 text-[var(--km-accent)] leading-tight">
+                    <span className="flex-shrink-0 text-[9px] font-bold px-1 py-px rounded border border-[var(--km-accent)]/70 text-[var(--km-accent)] leading-tight">
                       VIP
                     </span>
                   )}
@@ -168,7 +168,7 @@ export const TrackList: React.FC<TrackListProps> = ({
 
               {/* Optional trailing text (play count / date) */}
               {trail && (
-                <div className="hidden lg:block text-[11.5px] text-[var(--km-text-tertiary)] tabular-nums flex-shrink-0">
+                <div className="hidden lg:block text-[11.5px] text-[var(--km-text-secondary)] tabular-nums flex-shrink-0">
                   {trail}
                 </div>
               )}
@@ -183,13 +183,13 @@ export const TrackList: React.FC<TrackListProps> = ({
                   className={`p-1.5 rounded-full transition-opacity cursor-pointer ${
                     liked
                       ? 'text-[var(--km-accent)] opacity-100'
-                      : 'text-[var(--km-text-tertiary)] opacity-0 group-hover:opacity-100 hover:text-[var(--km-text)]'
+                      : 'text-[var(--km-text-secondary)] opacity-0 group-hover:opacity-100 hover:text-[var(--km-text)]'
                   }`}
                   title={t.likedMusic}
                 >
                   <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
                 </button>
-                <span className="w-10 text-right text-[12px] tabular-nums text-[var(--km-text-tertiary)]">
+                <span className="w-10 text-right text-[12px] tabular-nums text-[var(--km-text-secondary)]">
                   {formatDurationMS(track.durationMS)}
                 </span>
                 <button

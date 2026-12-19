@@ -168,7 +168,7 @@ export const PlaylistDetailPage: React.FC<{ id: number }> = ({ id }) => {
                 className={`px-4 h-9 rounded-full text-[13px] font-semibold flex items-center gap-1.5 border cursor-pointer transition-colors ${
                   detail.subscribed
                     ? 'bg-[var(--km-accent-soft)] text-[var(--km-accent)] border-[var(--km-accent)]/30'
-                    : 'bg-[var(--km-card-hover)] border-[var(--km-border-strong)] hover:bg-[var(--km-card-active)]'
+                    : 'bg-[var(--km-card-hover)] text-[var(--km-text)] border-[var(--km-border-strong)] hover:bg-[var(--km-card-active)]'
                 }`}
               >
                 <Heart className={`w-3.5 h-3.5 ${detail.subscribed ? 'fill-current' : ''}`} />
@@ -185,13 +185,13 @@ export const PlaylistDetailPage: React.FC<{ id: number }> = ({ id }) => {
               </button>
             )}
 
-            <div className="ml-auto flex items-center gap-2 h-8 px-3 rounded-full bg-[var(--km-card-hover)] border border-[var(--km-border)]">
-              <Search className="w-3.5 h-3.5 text-[var(--km-text-tertiary)]" />
+            <div className="ml-auto flex items-center gap-2 h-8 px-3 rounded-full bg-[var(--km-surface-strong)] border border-[var(--km-border-strong)]">
+              <Search className="w-3.5 h-3.5 text-[var(--km-text-secondary)]" />
               <input
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder={t.searchInList}
-                className="bg-transparent outline-none text-[12.5px] w-36 text-[var(--km-text)]"
+                className="bg-transparent outline-none text-[12.5px] w-36 text-[var(--km-text)] placeholder:text-[var(--km-text-tertiary)]"
               />
             </div>
           </div>

@@ -2,6 +2,7 @@ mod media;
 
 use kumone_core::{
     api,
+    custom_sources::{self, CustomHttpRequest, CustomHttpResponse, CustomSourceRecord, LookupSongMatch},
     storage,
     unblock::{self, ResolvedAudioSource, UnblockTrackQuery},
     updater::{self, UpdateCheckResult},
@@ -212,6 +213,68 @@ async fn resolve_unblock(
     order: Vec<String>,
 ) -> Option<ResolvedAudioSource> {
     unblock::resolve_unblock(&track, &order).await
+}
+
+// ---------------------------------------------------------------------------
+// LX Music custom audio sources
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn custom_sources_list(state: State<'_, AppState>) -> Vec<CustomSourceRecord> {
+    state.core.custom_sources.list()
+}
+
+#[tauri::command]
+fn custom_source_get_script(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    state.core.custom_sources.get_script(&id)
+}
+
+#[tauri::command]
+fn custom_source_import_text(
+    state: State<'_, AppState>,
+    script: String,
+    origin_url: Option<String>,
+    fallback_name: Option<String>,
+) -> Result<CustomSourceRecord, String> {
+    state
+        .core
+        .custom_sources
+        .import_text(&script, origin_url, fallback_name.as_deref())
+}
+
+#[tauri::command]
+async fn custom_source_import_url(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<CustomSourceRecord, String> {
+    state.core.custom_sources.import_url(&url).await
+}
+
+#[tauri::command]
+fn custom_source_set_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    state.core.custom_sources.set_enabled(&id, enabled)
+}
+
+#[tauri::command]
+fn custom_source_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.core.custom_sources.remove(&id)
+}
+
+#[tauri::command]
+async fn custom_source_http(req: CustomHttpRequest) -> Result<CustomHttpResponse, String> {
+    custom_sources::proxy_http(req).await
+}
+
+#[tauri::command]
+async fn custom_source_lookup(
+    source: String,
+    track: UnblockTrackQuery,
+) -> Option<LookupSongMatch> {
+    custom_sources::lookup_song(&source, &track).await
 }
 
 #[tauri::command]
@@ -526,6 +589,14 @@ pub fn run() {
             scrobble_start,
             scrobble_finish,
             resolve_unblock,
+            custom_sources_list,
+            custom_source_get_script,
+            custom_source_import_text,
+            custom_source_import_url,
+            custom_source_set_enabled,
+            custom_source_remove,
+            custom_source_http,
+            custom_source_lookup,
             build_share_url,
             load_json_store,
             save_json_store,

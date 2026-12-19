@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-accent: #EC4949;
@@ -8,17 +9,17 @@
 
 :root {
   --km-bg: #F6F6F8;
-  --km-surface: rgba(255, 255, 255, 0.78);
-  --km-surface-strong: rgba(255, 255, 255, 0.9);
-  --km-sidebar: rgba(242, 242, 246, 0.82);
-  --km-player-bar: rgba(255, 255, 255, 0.8);
-  --km-card-hover: rgba(0, 0, 0, 0.045);
-  --km-card-active: rgba(0, 0, 0, 0.075);
-  --km-border: rgba(0, 0, 0, 0.07);
-  --km-border-strong: rgba(0, 0, 0, 0.12);
+  --km-surface: rgba(255, 255, 255, 0.84);
+  --km-surface-strong: rgba(255, 255, 255, 0.94);
+  --km-sidebar: rgba(242, 242, 246, 0.88);
+  --km-player-bar: rgba(255, 255, 255, 0.86);
+  --km-card-hover: rgba(0, 0, 0, 0.05);
+  --km-card-active: rgba(0, 0, 0, 0.085);
+  --km-border: rgba(0, 0, 0, 0.08);
+  --km-border-strong: rgba(0, 0, 0, 0.14);
   --km-text: #111114;
-  --km-text-secondary: rgba(17, 17, 20, 0.62);
-  --km-text-tertiary: rgba(17, 17, 20, 0.38);
+  --km-text-secondary: rgba(17, 17, 20, 0.78);
+  --km-text-tertiary: rgba(17, 17, 20, 0.56);
   --km-accent: #EC4949;
   --km-accent-deep: #C92929;
   --km-accent-soft: rgba(236, 73, 73, 0.12);
@@ -30,17 +31,17 @@
 
 .dark {
   --km-bg: #121215;
-  --km-surface: rgba(30, 30, 36, 0.78);
-  --km-surface-strong: rgba(34, 34, 41, 0.92);
-  --km-sidebar: rgba(24, 24, 29, 0.86);
-  --km-player-bar: rgba(32, 32, 39, 0.84);
-  --km-card-hover: rgba(255, 255, 255, 0.065);
-  --km-card-active: rgba(255, 255, 255, 0.11);
-  --km-border: rgba(255, 255, 255, 0.08);
-  --km-border-strong: rgba(255, 255, 255, 0.15);
+  --km-surface: rgba(30, 30, 36, 0.84);
+  --km-surface-strong: rgba(34, 34, 41, 0.94);
+  --km-sidebar: rgba(24, 24, 29, 0.90);
+  --km-player-bar: rgba(32, 32, 39, 0.88);
+  --km-card-hover: rgba(255, 255, 255, 0.075);
+  --km-card-active: rgba(255, 255, 255, 0.12);
+  --km-border: rgba(255, 255, 255, 0.09);
+  --km-border-strong: rgba(255, 255, 255, 0.16);
   --km-text: #F5F5F7;
-  --km-text-secondary: rgba(245, 245, 247, 0.64);
-  --km-text-tertiary: rgba(245, 245, 247, 0.38);
+  --km-text-secondary: rgba(245, 245, 247, 0.80);
+  --km-text-tertiary: rgba(245, 245, 247, 0.60);
   --km-accent: #F05252;
   --km-accent-deep: #D93030;
   --km-accent-soft: rgba(240, 82, 82, 0.18);
