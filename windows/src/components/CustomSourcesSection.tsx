@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   ClipboardPaste,
   FileCode2,
+  Gauge,
   Info,
   Link2,
   Loader2,
@@ -15,7 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useCustomSourceStore } from '../stores/customSourceStore';
+import { SourceLatencyEntry, useCustomSourceStore } from '../stores/customSourceStore';
+import { usePlayerStore } from '../stores/playerStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useAppStore } from '../stores/appStore';
 import { AudioSourceID } from '../types/music';
@@ -137,12 +140,115 @@ export const CustomSourcesSection: React.FC = () => {
     return <span className="text-[10.5px] text-[var(--km-text-tertiary)]">未启动（按需加载）</span>;
   };
 
+  const renderLatency = (entry?: SourceLatencyEntry) => {
+    if (!entry) return null;
+    if (entry.status === 'testing') {
+      return (
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--km-card-active)] text-[10px] font-medium text-[var(--km-text-secondary)] flex-shrink-0">
+          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+          测速中
+        </span>
+      );
+    }
+    if (entry.status === 'ok' && typeof entry.ms === 'number') {
+      const color =
+        entry.ms < 800
+          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+          : entry.ms <= 2000
+            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+            : 'bg-orange-500/15 text-orange-700 dark:text-orange-400';
+      return (
+        <span
+          className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums flex-shrink-0 ${color}`}
+          title="最近一次有效解析延迟"
+        >
+          {entry.ms} ms
+        </span>
+      );
+    }
+    if (entry.status === 'timeout') {
+      return (
+        <span
+          className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[10px] font-medium flex-shrink-0"
+          title={entry.error || '请求超时'}
+        >
+          超时
+        </span>
+      );
+    }
+    return (
+      <span
+        className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-red-500/12 text-red-600 dark:text-red-400 text-[10px] font-medium flex-shrink-0"
+        title={entry.error || '不可用'}
+      >
+        不可用
+      </span>
+    );
+  };
+
+  const hasTestedLatency = Object.values(cs.latencies).some(
+    (l) => l.status === 'ok' || l.status === 'timeout' || l.status === 'error'
+  );
+
+  const handleTestAllLatencies = async () => {
+    const currentTrack = usePlayerStore.getState().currentTrack;
+    const summary = await cs.testAllLatencies(currentTrack);
+    if (summary.totalCount === 0) {
+      toast('请先至少启用一个音源', 'info');
+      return;
+    }
+    if (summary.okCount > 0 && summary.fastestMs !== null) {
+      toast(`测速完成：${summary.okCount}/${summary.totalCount} 可用，最快 ${summary.fastestMs} ms`, 'success');
+    } else {
+      toast(`测速完成：0/${summary.totalCount} 返回可用链接`, 'error');
+    }
+  };
+
   const detailRecord = detailId ? cs.records.find((r) => r.id === detailId) : null;
 
   return (
     <div className="px-3.5 pb-3.5 pt-1 space-y-3">
-      <div className="text-[11.5px] text-[var(--km-text-tertiary)]">
-        音源优先级（从上到下依次尝试，支持导入洛雪音乐 / LX Music 格式自定义源脚本）
+      <div className="text-[11.5px] text-[var(--km-text-secondary)]">
+        播放时将并发请求前 <span className="font-semibold text-[var(--km-text)]">20</span> 个已启用音源，优先采用最先返回的可用音源。
+      </div>
+
+      {/* One-click benchmark bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          disabled={cs.benchmarking}
+          onClick={() => void handleTestAllLatencies()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full accent-capsule text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+        >
+          {cs.benchmarking ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Gauge className="w-3.5 h-3.5" />
+          )}
+          <span>{cs.benchmarking ? '测速中…' : '一键测试延迟'}</span>
+        </button>
+
+        {hasTestedLatency && (
+          <button
+            disabled={cs.benchmarking}
+            onClick={() => {
+              cs.sortByLatency();
+              toast('已按延迟从低到高排序', 'success');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--km-card-active)] text-[var(--km-text)] hover:opacity-85 text-[12px] font-medium cursor-pointer disabled:opacity-50"
+          >
+            <ArrowUpDown className="w-3.5 h-3.5" />
+            <span>按延迟排序</span>
+          </button>
+        )}
+
+        {cs.lastBenchmarkSummary && !cs.benchmarking && (
+          <span className="text-[11px] text-[var(--km-text-secondary)] tabular-nums">
+            {cs.lastBenchmarkSummary.okCount}/{cs.lastBenchmarkSummary.totalCount} 可用
+            {cs.lastBenchmarkSummary.fastestMs !== null &&
+              ` · 最快 ${cs.lastBenchmarkSummary.fastestMs} ms`}
+            {` · ${cs.lastBenchmarkSummary.trackName}`}
+          </span>
+        )}
       </div>
 
       {/* Unified source list */}
@@ -157,6 +263,7 @@ export const CustomSourcesSection: React.FC = () => {
           const status = rec ? cs.statuses[rec.id] : undefined;
           const lastErr = rec ? cs.errors[rec.id] : undefined;
           const alert = rec ? cs.updateAlerts[rec.id] : undefined;
+          const latency = cs.latencies[sourceId];
 
           return (
             <div
@@ -204,7 +311,8 @@ export const CustomSourcesSection: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-0.5 flex-shrink-0">
+              <div className="flex items-center gap-1 flex-shrink-0">
+                {renderLatency(latency)}
                 {isCustom && (
                   <>
                     <button
@@ -375,6 +483,12 @@ export const CustomSourcesSection: React.FC = () => {
                 <span className="text-[var(--km-text-secondary)]">当前状态</span>
                 {renderStatus(cs.statuses[detailRecord.id], cs.errors[detailRecord.id])}
               </div>
+              {cs.latencies[`custom:${detailRecord.id}`] && (
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--km-card-hover)]">
+                  <span className="text-[var(--km-text-secondary)]">响应延迟</span>
+                  {renderLatency(cs.latencies[`custom:${detailRecord.id}`])}
+                </div>
+              )}
               {detailRecord.metadata.homepage && (
                 <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--km-card-hover)]">
                   <span className="text-[var(--km-text-secondary)]">项目主页</span>

@@ -60,6 +60,76 @@ let sleepTimerHandle: ReturnType<typeof setInterval> | null = null;
 let scrobbleStartedFor: number | null = null;
 let scrobbleFinishedFor: number | null = null;
 let loadGeneration = 0;
+let activeRaceAbort: AbortController | null = null;
+
+const RACE_BATCH_SIZE = 20;
+const RACE_PER_SOURCE_TIMEOUT_MS = 10_000;
+
+interface RaceCandidate {
+  sourceId: string;
+  displayName: string;
+  isCustom: boolean;
+  run: (signal: AbortSignal) => Promise<string | null>;
+}
+
+interface RaceWinner {
+  sourceId: string;
+  displayName: string;
+  isCustom: boolean;
+  url: string;
+  latencyMs: number;
+}
+
+function raceFirstSource(
+  batch: RaceCandidate[],
+  parentSignal: AbortSignal
+): Promise<RaceWinner | null> {
+  if (batch.length === 0 || parentSignal.aborted) return Promise.resolve(null);
+
+  const batchAbort = new AbortController();
+  const onParentAbort = () => batchAbort.abort();
+  parentSignal.addEventListener('abort', onParentAbort, { once: true });
+
+  return new Promise<RaceWinner | null>((resolve) => {
+    let settled = false;
+    let remaining = batch.length;
+
+    const finish = (winner: RaceWinner | null) => {
+      if (settled) return;
+      settled = true;
+      parentSignal.removeEventListener('abort', onParentAbort);
+      if (winner) {
+        batchAbort.abort();
+      }
+      resolve(winner);
+    };
+
+    for (const candidate of batch) {
+      const start = performance.now();
+      candidate
+        .run(batchAbort.signal)
+        .then((url) => {
+          const latencyMs = Math.round(performance.now() - start);
+          if (!settled && url && /^https?:\/\//i.test(url)) {
+            finish({
+              sourceId: candidate.sourceId,
+              displayName: candidate.displayName,
+              isCustom: candidate.isCustom,
+              url,
+              latencyMs,
+            });
+            return;
+          }
+          remaining -= 1;
+          if (remaining === 0) finish(null);
+        })
+        .catch(() => {
+          remaining -= 1;
+          if (remaining === 0) finish(null);
+        });
+    }
+  });
+}
 
 function persistSession(state: PlayerStore) {
   const payload = {
@@ -238,6 +308,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     if (index < 0 || index >= st.queue.length) return;
     const track = st.queue[index];
     const gen = ++loadGeneration;
+    if (activeRaceAbort) {
+      activeRaceAbort.abort();
+      activeRaceAbort = null;
+    }
     const settings = useSettingsStore.getState();
 
     set({
@@ -284,48 +358,82 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         }
       } catch {}
 
-      // Fallback to unblock sources (built-in + imported LX custom scripts) in user order
+      // Fallback to unblock sources: race up to 20 enabled sources concurrently and adopt the fastest valid URL.
       if ((!streamUrl || trial) && settings.unblockEnabled) {
         const csStore = useCustomSourceStore.getState();
         const orderedIds = csStore.effectiveOrder();
         const builtInSet = new Set<string>(settings.enabledBuiltInSources);
 
+        const candidates: RaceCandidate[] = [];
         for (const sourceId of orderedIds) {
-          if (loadGeneration !== gen) return;
           if (sourceId.startsWith('custom:')) {
             const cid = sourceId.slice('custom:'.length);
             const record = csStore.records.find((r) => r.id === cid);
             if (!record || !record.isEnabled || track.programID) continue;
-            try {
-              const url = await customSourceHost.resolve(record, track, settings.audioQuality);
-              if (url) {
-                streamUrl = url;
-                unblockedBy = record.metadata.name;
-                resolvedQuality = '自定义音源';
-                trial = false;
-                break;
-              }
-            } catch {}
-          } else if (builtInSet.has(sourceId)) {
-            try {
-              const unblocked = await backend.resolveUnblock(
-                {
-                  id: track.id,
-                  name: track.name,
-                  artist: track.artists[0]?.name ?? '',
-                  duration_ms: track.durationMS,
-                  is_program: Boolean(track.programID),
-                },
-                [sourceId]
-              );
-              if (unblocked?.url) {
-                streamUrl = unblocked.url;
-                unblockedBy = unblocked.display_name;
-                resolvedQuality = '解锁音源';
-                trial = false;
-                break;
-              }
-            } catch {}
+            candidates.push({
+              sourceId,
+              displayName: record.metadata.name,
+              isCustom: true,
+              run: (signal) =>
+                customSourceHost.resolve(record, track, settings.audioQuality, {
+                  timeoutMs: RACE_PER_SOURCE_TIMEOUT_MS,
+                  signal,
+                }),
+            });
+          } else if (builtInSet.has(sourceId) && (!track.programID || sourceId === 'pyncmd')) {
+            const builtInName =
+              sourceId === 'pyncmd'
+                ? 'pyncmd'
+                : sourceId === 'kugou'
+                  ? '酷狗音乐'
+                  : sourceId === 'kuwo'
+                    ? '酷我音乐'
+                    : sourceId;
+            candidates.push({
+              sourceId,
+              displayName: builtInName,
+              isCustom: false,
+              run: async () => {
+                const unblocked = await backend.resolveUnblock(
+                  {
+                    id: track.id,
+                    name: track.name,
+                    artist: track.artists[0]?.name ?? '',
+                    duration_ms: track.durationMS,
+                    is_program: Boolean(track.programID),
+                  },
+                  [sourceId]
+                );
+                return unblocked?.url ?? null;
+              },
+            });
+          }
+        }
+
+        const raceController = new AbortController();
+        activeRaceAbort = raceController;
+        try {
+          for (let offset = 0; offset < candidates.length; offset += RACE_BATCH_SIZE) {
+            if (loadGeneration !== gen || raceController.signal.aborted) return;
+            const batch = candidates.slice(offset, offset + RACE_BATCH_SIZE);
+            const winner = await raceFirstSource(batch, raceController.signal);
+            if (loadGeneration !== gen) return;
+            if (winner) {
+              streamUrl = winner.url;
+              unblockedBy = winner.displayName;
+              resolvedQuality = winner.isCustom ? '自定义音源' : '解锁音源';
+              trial = false;
+              csStore.setLatency(winner.sourceId, {
+                status: 'ok',
+                ms: winner.latencyMs,
+                testedAt: Date.now(),
+              });
+              break;
+            }
+          }
+        } finally {
+          if (activeRaceAbort === raceController) {
+            activeRaceAbort = null;
           }
         }
       }

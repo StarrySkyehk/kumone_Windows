@@ -326,15 +326,37 @@ class CustomSourceHost {
     }
   }
 
+  async warmup(record: CustomSourceRecord, timeoutMs = 12_000): Promise<SourceCapabilities> {
+    const active = await this.ensureWorker(record);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        active.capabilities,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('自定义源初始化超时')), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async resolve(
     record: CustomSourceRecord,
     track: Track,
-    preferredQuality: AudioQuality
+    preferredQuality: AudioQuality,
+    opts?: { timeoutMs?: number; signal?: AbortSignal }
   ): Promise<string | null> {
     if (track.programID) return null; // Custom scripts match songs, not podcast episodes.
+    const signal = opts?.signal;
+    const timeoutMs = opts?.timeoutMs ?? 15_000;
+    if (signal?.aborted) return null;
 
     const active = await this.ensureWorker(record);
+    if (signal?.aborted) return null;
     const caps = await active.capabilities;
+    if (signal?.aborted) return null;
+
     const supported = (['wy', 'kw', 'kg'] as const).filter((src) =>
       caps.sources[src]?.actions?.includes('musicUrl')
     );
@@ -342,6 +364,7 @@ class CustomSourceHost {
 
     let lastErr: Error | null = null;
     for (const src of supported) {
+      if (signal?.aborted) return null;
       let musicInfo: Record<string, any> | null = null;
       if (src === 'wy') {
         musicInfo = buildMusicInfo(track, 'wy', track.id, track.album?.id ?? 0);
@@ -355,6 +378,7 @@ class CustomSourceHost {
             is_program: false,
           })
           .catch(() => null);
+        if (signal?.aborted) return null;
         if (!match) continue;
         musicInfo = buildMusicInfo(
           track,
@@ -372,18 +396,32 @@ class CustomSourceHost {
 
       try {
         const url = await new Promise<string>((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException('Aborted', 'AbortError'));
+            return;
+          }
           const callId = ++active.callSeq;
-          const timer = setTimeout(() => {
+          const onAbort = () => {
+            clearTimeout(timer);
             active.pendingCalls.delete(callId);
-            reject(new Error('自定义源请求超时 (15s)'));
-          }, 15_000);
+            reject(new DOMException('Aborted', 'AbortError'));
+          };
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            active.pendingCalls.delete(callId);
+            reject(new Error(`自定义源请求超时 (${Math.round(timeoutMs / 1000)}s)`));
+          }, timeoutMs);
+          signal?.addEventListener('abort', onAbort, { once: true });
+
           active.pendingCalls.set(callId, {
             resolve: (u) => {
               clearTimeout(timer);
+              signal?.removeEventListener('abort', onAbort);
               resolve(u);
             },
             reject: (e) => {
               clearTimeout(timer);
+              signal?.removeEventListener('abort', onAbort);
               reject(e);
             },
           });
@@ -398,14 +436,17 @@ class CustomSourceHost {
             },
           });
         });
-        this.emit(record.id, { type: 'error', error: null });
+        if (!signal?.aborted) {
+          this.emit(record.id, { type: 'error', error: null });
+        }
         return url.replace(/^http:\/\//, 'https://');
       } catch (err: any) {
+        if (signal?.aborted || err?.name === 'AbortError') return null;
         lastErr = err instanceof Error ? err : new Error(String(err));
       }
     }
 
-    if (lastErr) {
+    if (lastErr && !signal?.aborted) {
       this.emit(record.id, { type: 'error', error: lastErr.message });
     }
     return null;
