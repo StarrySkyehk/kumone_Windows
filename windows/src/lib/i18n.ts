@@ -125,6 +125,8 @@ const zh = {
   resetUpstream: '重置服务配置',
   closeToTray: '关闭窗口时最小化到系统托盘',
   scrobble: '听歌打卡（同步最近播放）',
+  autoNextRetryCount: '自动切歌失败重载次数',
+  autoNextRetryTimeoutSec: '单次加载超时时间（秒）',
 
   // Upstream Gate
   setupTitle: '首次使用配置',
@@ -264,6 +266,8 @@ const en: typeof zh = {
   resetUpstream: 'Reset Service Config',
   closeToTray: 'Minimize to system tray on close',
   scrobble: 'Scrobble plays to recent history',
+  autoNextRetryCount: 'Auto-next reload retries',
+  autoNextRetryTimeoutSec: 'Reload timeout per attempt (s)',
 
   setupTitle: 'First-Launch Setup',
   setupSubtitle: 'Kumone ships with no hardcoded domains. Solve these two quick sums to configure your local client.',

@@ -106,7 +106,15 @@ class AudioEngine {
       void this.ctx.resume().catch(() => {});
     }
     this.audio.src = url;
+    this.audio.load();
     return this.audio.play();
+  }
+
+  /** Aborts any in-flight media fetch/buffering without triggering a bogus src="" error. */
+  reset() {
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
   }
 
   getSpectrum(out: Uint8Array<ArrayBuffer>): boolean {

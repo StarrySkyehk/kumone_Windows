@@ -34,8 +34,8 @@ interface PlayerStore {
   // Actions
   init: () => Promise<void>;
   playTrack: (track: Track, queue?: Track[], sourceId?: number, opts?: { fm?: boolean; heartbeat?: boolean }) => Promise<void>;
-  playAtIndex: (index: number) => Promise<void>;
-  playNext: () => Promise<void>;
+  playAtIndex: (index: number, opts?: PlayAtIndexOptions) => Promise<void>;
+  playNext: (autoAdvance?: boolean) => Promise<void>;
   playPrev: () => Promise<void>;
   togglePlay: () => Promise<void>;
   seek: (time: number) => void;
@@ -55,12 +55,91 @@ interface PlayerStore {
   pushDesktopLyrics: () => void;
 }
 
+interface PlayAtIndexOptions {
+  autoAdvance?: boolean;
+  attempt?: number;
+  failedUrls?: Set<string>;
+}
+
+interface AutoAttemptContext {
+  gen: number;
+  index: number;
+  trackName: string;
+  attempt: number;
+  maxRetries: number;
+  timeoutSec: number;
+  failedUrls: Set<string>;
+  currentUrl: string | null;
+  settled: boolean;
+}
+
 let audioListenersAttached = false;
 let sleepTimerHandle: ReturnType<typeof setInterval> | null = null;
 let scrobbleStartedFor: number | null = null;
 let scrobbleFinishedFor: number | null = null;
 let loadGeneration = 0;
 let activeRaceAbort: AbortController | null = null;
+let activeWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+let activeAutoAttempt: AutoAttemptContext | null = null;
+let suppressPauseUntil = 0;
+
+function clearAutoWatchdog() {
+  if (activeWatchdogTimer !== null) {
+    clearTimeout(activeWatchdogTimer);
+    activeWatchdogTimer = null;
+  }
+  activeAutoAttempt = null;
+}
+
+function resetAudioSafely() {
+  suppressPauseUntil = Date.now() + 250;
+  audioEngine.reset();
+}
+
+function triggerAutoRetry(reason: 'timeout' | 'error' | 'no_url' | 'play_failed') {
+  const ctx = activeAutoAttempt;
+  if (!ctx || ctx.settled || ctx.gen !== loadGeneration) return;
+  ctx.settled = true;
+
+  if (activeWatchdogTimer !== null) {
+    clearTimeout(activeWatchdogTimer);
+    activeWatchdogTimer = null;
+  }
+  activeAutoAttempt = null;
+
+  if (activeRaceAbort) {
+    activeRaceAbort.abort();
+    activeRaceAbort = null;
+  }
+
+  if (ctx.currentUrl) {
+    ctx.failedUrls.add(ctx.currentUrl);
+  }
+
+  resetAudioSafely();
+
+  if (ctx.attempt < ctx.maxRetries) {
+    const nextAttempt = ctx.attempt + 1;
+    const msg =
+      reason === 'timeout'
+        ? `加载超时，正在重载 (${nextAttempt}/${ctx.maxRetries})：${ctx.trackName}`
+        : `播放失败，正在重载 (${nextAttempt}/${ctx.maxRetries})：${ctx.trackName}`;
+    useAppStore.getState().toast(msg, 'info');
+    void usePlayerStore.getState().playAtIndex(ctx.index, {
+      autoAdvance: true,
+      attempt: nextAttempt,
+      failedUrls: ctx.failedUrls,
+    });
+    return;
+  }
+
+  usePlayerStore.setState({ isLoading: false, isPlaying: false });
+  const finalMsg =
+    ctx.maxRetries > 0
+      ? `无法播放（已重载 ${ctx.maxRetries} 次）：${ctx.trackName}`
+      : `无法播放：${ctx.trackName}`;
+  useAppStore.getState().toast(finalMsg, 'error');
+}
 
 const RACE_BATCH_SIZE = 20;
 const RACE_PER_SOURCE_TIMEOUT_MS = 10_000;
@@ -82,7 +161,8 @@ interface RaceWinner {
 
 function raceFirstSource(
   batch: RaceCandidate[],
-  parentSignal: AbortSignal
+  parentSignal: AbortSignal,
+  excludedUrls?: Set<string>
 ): Promise<RaceWinner | null> {
   if (batch.length === 0 || parentSignal.aborted) return Promise.resolve(null);
 
@@ -93,6 +173,7 @@ function raceFirstSource(
   return new Promise<RaceWinner | null>((resolve) => {
     let settled = false;
     let remaining = batch.length;
+    let fallbackWinner: RaceWinner | null = null;
 
     const finish = (winner: RaceWinner | null) => {
       if (settled) return;
@@ -111,21 +192,27 @@ function raceFirstSource(
         .then((url) => {
           const latencyMs = Math.round(performance.now() - start);
           if (!settled && url && /^https?:\/\//i.test(url)) {
-            finish({
+            const winner: RaceWinner = {
               sourceId: candidate.sourceId,
               displayName: candidate.displayName,
               isCustom: candidate.isCustom,
               url,
               latencyMs,
-            });
-            return;
+            };
+            if (!excludedUrls || !excludedUrls.has(url)) {
+              finish(winner);
+              return;
+            }
+            if (!fallbackWinner) {
+              fallbackWinner = winner;
+            }
           }
           remaining -= 1;
-          if (remaining === 0) finish(null);
+          if (remaining === 0) finish(fallbackWinner);
         })
         .catch(() => {
           remaining -= 1;
-          if (remaining === 0) finish(null);
+          if (remaining === 0) finish(fallbackWinner);
         });
     }
   });
@@ -228,6 +315,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : get().duration;
         const st = get();
         const nextIdx = activeLyricIndex(st.lyrics, t);
+        if (t > 0.15 && !audio.paused && activeAutoAttempt && activeAutoAttempt.gen === loadGeneration) {
+          clearAutoWatchdog();
+          if (st.isLoading) set({ isLoading: false });
+        }
         set({ currentTime: t, duration: dur, activeLyricIdx: nextIdx });
         st.pushDesktopLyrics();
 
@@ -253,7 +344,26 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         get().pushDesktopLyrics();
       });
 
+      audio.addEventListener('playing', () => {
+        if (activeAutoAttempt && activeAutoAttempt.gen === loadGeneration) {
+          clearAutoWatchdog();
+        }
+        set({ isPlaying: true, isLoading: false });
+        if (isTauri()) void backend.updateMediaPlayback(true, audio.currentTime || 0).catch(() => {});
+        get().pushDesktopLyrics();
+      });
+
       audio.addEventListener('pause', () => {
+        if (
+          activeAutoAttempt &&
+          activeAutoAttempt.gen === loadGeneration &&
+          activeAutoAttempt.currentUrl !== null &&
+          audio.getAttribute('src') &&
+          Date.now() > suppressPauseUntil
+        ) {
+          clearAutoWatchdog();
+          set({ isLoading: false });
+        }
         set({ isPlaying: false });
         if (isTauri()) void backend.updateMediaPlayback(false, audio.currentTime || 0).catch(() => {});
         persistSession(get());
@@ -264,14 +374,21 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         const st = get();
         if (st.repeat === 'one') {
           audioEngine.seek(0);
-          void audioEngine.resume().catch(() => {});
+          void audioEngine.resume().catch(() => {
+            void get().playAtIndex(st.currentIndex, { autoAdvance: true });
+          });
         } else {
-          void st.playNext();
+          void st.playNext(true);
         }
       });
 
       audio.addEventListener('error', () => {
+        if (!audio.getAttribute('src')) return;
         const st = get();
+        if (activeAutoAttempt && activeAutoAttempt.gen === loadGeneration && !activeAutoAttempt.settled) {
+          triggerAutoRetry('error');
+          return;
+        }
         if (st.currentTrack && !st.isLoading) {
           useAppStore.getState().toast(`播放出错：${st.currentTrack.name}`, 'error');
         }
@@ -303,16 +420,47 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     await get().playAtIndex(idx);
   },
 
-  playAtIndex: async (index) => {
+  playAtIndex: async (index, opts) => {
     const st = get();
     if (index < 0 || index >= st.queue.length) return;
     const track = st.queue[index];
+    const autoAdvance = Boolean(opts?.autoAdvance);
+    const attempt = opts?.attempt ?? 0;
+    const failedUrls = opts?.failedUrls ?? new Set<string>();
+
     const gen = ++loadGeneration;
+    clearAutoWatchdog();
     if (activeRaceAbort) {
       activeRaceAbort.abort();
       activeRaceAbort = null;
     }
+    resetAudioSafely();
+
     const settings = useSettingsStore.getState();
+    const maxRetries = Math.max(0, Math.min(10, Math.round(settings.autoNextRetryCount ?? 3)));
+    const timeoutSec = Math.max(2, Math.min(30, Math.round(settings.autoNextRetryTimeoutSec ?? 5)));
+    const attemptTimeoutMs = autoAdvance ? timeoutSec * 1000 : RACE_PER_SOURCE_TIMEOUT_MS;
+
+    let attemptCtx: AutoAttemptContext | null = null;
+    if (autoAdvance) {
+      attemptCtx = {
+        gen,
+        index,
+        trackName: track.name,
+        attempt,
+        maxRetries,
+        timeoutSec,
+        failedUrls,
+        currentUrl: null,
+        settled: false,
+      };
+      activeAutoAttempt = attemptCtx;
+      activeWatchdogTimer = setTimeout(() => {
+        if (loadGeneration === gen && activeAutoAttempt === attemptCtx) {
+          triggerAutoRetry('timeout');
+        }
+      }, attemptTimeoutMs);
+    }
 
     set({
       currentIndex: index,
@@ -327,6 +475,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       activeLyricIdx: -1,
     });
     persistSession(get());
+
+    const isStale = () => loadGeneration !== gen || Boolean(attemptCtx && attemptCtx.settled);
 
     // Fetch lyrics in parallel
     if (isTauri() && !track.programID) {
@@ -344,19 +494,33 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     let unblockedBy: string | null = null;
     let trial = false;
 
+    let fallbackStreamUrl: string | null = null;
+    let fallbackQuality: string | null = null;
+    let fallbackUnblockedBy: string | null = null;
+    let fallbackTrial = false;
+
     if (isTauri()) {
       try {
         const res = await backend.songUrl([track.id], settings.audioQuality);
+        if (isStale()) return;
         const item = res?.data?.[0];
-        if (item?.url && !item?.freeTrialInfo) {
-          streamUrl = String(item.url).replace(/^http:\/\//, 'https://');
-          resolvedQuality = qualityLabel(item.level ?? settings.audioQuality);
-        } else if (item?.url && item?.freeTrialInfo) {
-          streamUrl = String(item.url).replace(/^http:\/\//, 'https://');
-          resolvedQuality = qualityLabel(item.level ?? 'standard');
-          trial = true;
+        if (item?.url) {
+          const normalized = String(item.url).replace(/^http:\/\//, 'https://');
+          const quality = qualityLabel(item.level ?? (item.freeTrialInfo ? 'standard' : settings.audioQuality));
+          const isItemTrial = Boolean(item.freeTrialInfo);
+          if (failedUrls.has(normalized)) {
+            fallbackStreamUrl = normalized;
+            fallbackQuality = quality;
+            fallbackTrial = isItemTrial;
+          } else {
+            streamUrl = normalized;
+            resolvedQuality = quality;
+            trial = isItemTrial;
+          }
         }
       } catch {}
+
+      if (isStale()) return;
 
       // Fallback to unblock sources: race up to 20 enabled sources concurrently and adopt the fastest valid URL.
       if ((!streamUrl || trial) && settings.unblockEnabled) {
@@ -376,7 +540,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
               isCustom: true,
               run: (signal) =>
                 customSourceHost.resolve(record, track, settings.audioQuality, {
-                  timeoutMs: RACE_PER_SOURCE_TIMEOUT_MS,
+                  timeoutMs: attemptTimeoutMs,
                   signal,
                 }),
             });
@@ -413,23 +577,35 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         const raceController = new AbortController();
         activeRaceAbort = raceController;
         try {
+          let fallbackWinner: RaceWinner | null = null;
           for (let offset = 0; offset < candidates.length; offset += RACE_BATCH_SIZE) {
-            if (loadGeneration !== gen || raceController.signal.aborted) return;
+            if (isStale() || raceController.signal.aborted) return;
             const batch = candidates.slice(offset, offset + RACE_BATCH_SIZE);
-            const winner = await raceFirstSource(batch, raceController.signal);
-            if (loadGeneration !== gen) return;
+            const winner = await raceFirstSource(batch, raceController.signal, failedUrls);
+            if (isStale()) return;
             if (winner) {
-              streamUrl = winner.url;
-              unblockedBy = winner.displayName;
-              resolvedQuality = winner.isCustom ? '自定义音源' : '解锁音源';
-              trial = false;
-              csStore.setLatency(winner.sourceId, {
-                status: 'ok',
-                ms: winner.latencyMs,
-                testedAt: Date.now(),
-              });
-              break;
+              if (!failedUrls.has(winner.url)) {
+                streamUrl = winner.url;
+                unblockedBy = winner.displayName;
+                resolvedQuality = winner.isCustom ? '自定义音源' : '解锁音源';
+                trial = false;
+                csStore.setLatency(winner.sourceId, {
+                  status: 'ok',
+                  ms: winner.latencyMs,
+                  testedAt: Date.now(),
+                });
+                break;
+              }
+              if (!fallbackWinner) {
+                fallbackWinner = winner;
+              }
             }
+          }
+          if (!streamUrl && fallbackWinner) {
+            fallbackStreamUrl = fallbackWinner.url;
+            fallbackUnblockedBy = fallbackWinner.displayName;
+            fallbackQuality = fallbackWinner.isCustom ? '自定义音源' : '解锁音源';
+            fallbackTrial = false;
           }
         } finally {
           if (activeRaceAbort === raceController) {
@@ -439,19 +615,34 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       }
     }
 
-    if (loadGeneration !== gen) return;
+    if (isStale()) return;
+
+    if (!streamUrl && fallbackStreamUrl) {
+      streamUrl = fallbackStreamUrl;
+      resolvedQuality = fallbackQuality;
+      unblockedBy = fallbackUnblockedBy;
+      trial = fallbackTrial;
+    }
 
     if (!streamUrl) {
+      if (attemptCtx) {
+        triggerAutoRetry('no_url');
+        return;
+      }
       set({ isLoading: false, isPlaying: false });
       useAppStore.getState().toast(`暂无可用音源：${track.name}`, 'error');
       return;
+    }
+
+    if (attemptCtx) {
+      attemptCtx.currentUrl = streamUrl;
     }
 
     set({
       actualQuality: resolvedQuality,
       unblockedSource: unblockedBy,
       isTrial: trial,
-      isLoading: false,
+      isLoading: Boolean(attemptCtx),
     });
 
     // Try playing directly (guaranteed sound even if CDN lacks CORS headers).
@@ -459,8 +650,16 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     try {
       await audioEngine.loadAndPlay(streamUrl, false);
     } catch {
+      if (isStale()) return;
+      if (attemptCtx) {
+        triggerAutoRetry('play_failed');
+        return;
+      }
       set({ isPlaying: false });
+      return;
     }
+
+    if (isStale()) return;
 
     if (isTauri()) {
       void backend.updateMediaMetadata({
@@ -480,7 +679,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     get().pushDesktopLyrics();
   },
 
-  playNext: async () => {
+  playNext: async (autoAdvance = false) => {
     const st = get();
     if (st.queue.length === 0) return;
 
@@ -491,7 +690,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         if (more.length > 0) {
           const nextQueue = [...st.queue, ...more];
           set({ queue: nextQueue });
-          await get().playAtIndex(st.currentIndex + 1);
+          await get().playAtIndex(st.currentIndex + 1, { autoAdvance });
           return;
         }
       } catch {}
@@ -502,16 +701,17 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       while (nextIdx === st.currentIndex) {
         nextIdx = Math.floor(Math.random() * st.queue.length);
       }
-      await st.playAtIndex(nextIdx);
+      await st.playAtIndex(nextIdx, { autoAdvance });
       return;
     }
 
     const nextIdx = st.currentIndex + 1;
     if (nextIdx < st.queue.length) {
-      await st.playAtIndex(nextIdx);
+      await st.playAtIndex(nextIdx, { autoAdvance });
     } else if (st.repeat === 'all') {
-      await st.playAtIndex(0);
+      await st.playAtIndex(0, { autoAdvance });
     } else {
+      clearAutoWatchdog();
       audioEngine.pause();
     }
   },
@@ -534,7 +734,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   togglePlay: async () => {
     const st = get();
     if (!st.currentTrack) return;
-    if (st.isPlaying) {
+    if (st.isPlaying || (activeAutoAttempt && st.isLoading)) {
+      clearAutoWatchdog();
+      set({ isLoading: false });
       audioEngine.pause();
     } else {
       if (!audioEngine.element.src) {
@@ -546,6 +748,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   seek: (time) => {
+    clearAutoWatchdog();
     audioEngine.seek(time);
     set({ currentTime: time, activeLyricIdx: activeLyricIndex(get().lyrics, time) });
     if (isTauri()) void backend.updateMediaPlayback(get().isPlaying, time).catch(() => {});
@@ -609,8 +812,14 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   clearQueue: () => {
-    audioEngine.pause();
-    set({ queue: [], currentIndex: -1, currentTrack: null, isPlaying: false, currentTime: 0, duration: 0 });
+    clearAutoWatchdog();
+    if (activeRaceAbort) {
+      activeRaceAbort.abort();
+      activeRaceAbort = null;
+    }
+    loadGeneration++;
+    resetAudioSafely();
+    set({ queue: [], currentIndex: -1, currentTrack: null, isPlaying: false, isLoading: false, currentTime: 0, duration: 0 });
     persistSession(get());
   },
 

@@ -153,6 +153,33 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => s.update({ showHotSearch: v })}
               />
             </Row>
+            <Row label={t.autoNextRetryCount}>
+              <StepperNumber
+                value={s.autoNextRetryCount}
+                min={0}
+                max={10}
+                unit={s.locale === 'en' ? 'times' : '次'}
+                onChange={(v) => s.update({ autoNextRetryCount: v })}
+              />
+            </Row>
+            <Row label={t.autoNextRetryTimeoutSec}>
+              <StepperNumber
+                value={s.autoNextRetryTimeoutSec}
+                min={2}
+                max={30}
+                unit={s.locale === 'en' ? 's' : '秒'}
+                onChange={(v) => s.update({ autoNextRetryTimeoutSec: v })}
+              />
+            </Row>
+            <div className="px-3.5 py-2 text-[11.5px] text-[var(--km-text-tertiary)] leading-relaxed">
+              {s.locale === 'en'
+                ? s.autoNextRetryCount > 0
+                  ? `When auto-advancing to the next track, retry up to ${s.autoNextRetryCount} time(s) if playback fails or stalls past ${s.autoNextRetryTimeoutSec}s.`
+                  : 'Auto-next reload retries are disabled.'
+                : s.autoNextRetryCount > 0
+                  ? `一首歌播完自动切换下一首时，若播放失败或超过 ${s.autoNextRetryTimeoutSec} 秒仍未开始播放，将自动重载（最多 ${s.autoNextRetryCount} 次）。`
+                  : '已关闭自动切歌失败重载。'}
+            </div>
           </Section>
 
           {/* Unblock */}
@@ -377,3 +404,49 @@ const ShortcutItem: React.FC<{ keys: string; desc: string }> = ({ keys, desc }) 
     </kbd>
   </div>
 );
+
+const StepperNumber: React.FC<{
+  value: number;
+  min: number;
+  max: number;
+  unit: string;
+  onChange: (value: number) => void;
+}> = ({ value, min, max, unit, onChange }) => {
+  const clamp = (n: number) => Math.max(min, Math.min(max, Math.round(n)));
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="inline-flex items-center rounded-lg bg-[var(--km-surface-strong)] border border-[var(--km-border-strong)] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => onChange(clamp(value - 1))}
+          disabled={value <= min}
+          aria-label="decrease"
+          className="w-7 h-7 flex items-center justify-center text-[14px] text-[var(--km-text)] hover:bg-[var(--km-card-hover)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+        >
+          -
+        </button>
+        <input
+          type="number"
+          min={min}
+          max={max}
+          value={value}
+          onChange={(e) => {
+            const parsed = Number(e.target.value);
+            if (Number.isFinite(parsed)) onChange(clamp(parsed));
+          }}
+          className="w-11 h-7 text-center text-[12.5px] font-medium bg-transparent text-[var(--km-text)] outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        />
+        <button
+          type="button"
+          onClick={() => onChange(clamp(value + 1))}
+          disabled={value >= max}
+          aria-label="increase"
+          className="w-7 h-7 flex items-center justify-center text-[14px] text-[var(--km-text)] hover:bg-[var(--km-card-hover)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+        >
+          +
+        </button>
+      </div>
+      <span className="text-[12px] text-[var(--km-text-secondary)] min-w-[1.5rem]">{unit}</span>
+    </div>
+  );
+};

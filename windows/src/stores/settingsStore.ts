@@ -25,6 +25,8 @@ const DEFAULT_SETTINGS: SettingsState = {
   lyricsFontScale: 1,
   nowPlayingLayout: 'classic',
   autoPlayOnLaunch: false,
+  autoNextRetryCount: 3,
+  autoNextRetryTimeoutSec: 5,
   closeToTray: true,
   scrobbleEnabled: true,
   autoCheckUpdates: true,
@@ -80,6 +82,8 @@ function persistSettings(state: SettingsState) {
     lyricsFontScale: state.lyricsFontScale,
     nowPlayingLayout: state.nowPlayingLayout,
     autoPlayOnLaunch: state.autoPlayOnLaunch,
+    autoNextRetryCount: state.autoNextRetryCount,
+    autoNextRetryTimeoutSec: state.autoNextRetryTimeoutSec,
     closeToTray: state.closeToTray,
     scrobbleEnabled: state.scrobbleEnabled,
     autoCheckUpdates: state.autoCheckUpdates,
@@ -123,6 +127,14 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       enabledBuiltInSources: Array.isArray(loaded?.enabledBuiltInSources)
         ? loaded.enabledBuiltInSources
         : DEFAULT_SETTINGS.enabledBuiltInSources,
+      autoNextRetryCount:
+        typeof loaded?.autoNextRetryCount === 'number' && Number.isFinite(loaded.autoNextRetryCount)
+          ? Math.max(0, Math.min(10, Math.round(loaded.autoNextRetryCount)))
+          : DEFAULT_SETTINGS.autoNextRetryCount,
+      autoNextRetryTimeoutSec:
+        typeof loaded?.autoNextRetryTimeoutSec === 'number' && Number.isFinite(loaded.autoNextRetryTimeoutSec)
+          ? Math.max(2, Math.min(30, Math.round(loaded.autoNextRetryTimeoutSec)))
+          : DEFAULT_SETTINGS.autoNextRetryTimeoutSec,
     };
     set({ ...merged, hydrated: true });
     applyAppearance(merged.appearance);

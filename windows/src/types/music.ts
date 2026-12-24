@@ -256,6 +256,8 @@ export interface SettingsState {
   lyricsFontScale: number;
   nowPlayingLayout: NowPlayingLayout;
   autoPlayOnLaunch: boolean;
+  autoNextRetryCount: number;
+  autoNextRetryTimeoutSec: number;
   closeToTray: boolean;
   scrobbleEnabled: boolean;
   autoCheckUpdates: boolean;
