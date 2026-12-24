@@ -439,7 +439,7 @@ class CustomSourceHost {
         if (!signal?.aborted) {
           this.emit(record.id, { type: 'error', error: null });
         }
-        return url.replace(/^http:\/\//, 'https://');
+        return url.trim();
       } catch (err: any) {
         if (signal?.aborted || err?.name === 'AbortError') return null;
         lastErr = err instanceof Error ? err : new Error(String(err));

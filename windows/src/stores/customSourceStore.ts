@@ -293,8 +293,10 @@ export const useCustomSourceStore = create<CustomSourceStoreState>((set, get) =>
           const url = await customSourceHost.resolve(rec, track, settings.audioQuality, {
             timeoutMs: TIMEOUT_MS,
           });
-          const ms = Math.round(performance.now() - start);
           if (!url) throw new Error('未返回有效链接');
+          const probe = await backend.probeAudioUrl(url, 4_000);
+          if (!probe.ok) throw new Error(probe.reason || '链接不可播放');
+          const ms = Math.round(performance.now() - start);
           if (benchmarkRunSeq !== runId) return;
           okCount += 1;
           if (fastestMs === null || ms < fastestMs) fastestMs = ms;
@@ -314,8 +316,10 @@ export const useCustomSourceStore = create<CustomSourceStoreState>((set, get) =>
             ),
             TIMEOUT_MS
           );
-          const ms = Math.round(performance.now() - start);
           if (!res?.url) throw new Error('未匹配到可用链接');
+          const probe = await backend.probeAudioUrl(res.url, 4_000);
+          if (!probe.ok) throw new Error(probe.reason || '链接不可播放');
+          const ms = Math.round(performance.now() - start);
           if (benchmarkRunSeq !== runId) return;
           okCount += 1;
           if (fastestMs === null || ms < fastestMs) fastestMs = ms;

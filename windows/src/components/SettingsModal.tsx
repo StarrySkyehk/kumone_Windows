@@ -310,7 +310,7 @@ export const SettingsModal: React.FC = () => {
 
           {/* About */}
           <Section title={t.aboutSection}>
-            <Row label="Kumone Windows (雲の音) v0.4.2">
+            <Row label="Kumone Windows (雲の音) v0.4.2.4">
               <button
                 onClick={() => void handleCheckUpdate()}
                 disabled={checkingUpdate}

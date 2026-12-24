@@ -35,7 +35,7 @@ interface PlayerStore {
   init: () => Promise<void>;
   playTrack: (track: Track, queue?: Track[], sourceId?: number, opts?: { fm?: boolean; heartbeat?: boolean }) => Promise<void>;
   playAtIndex: (index: number, opts?: PlayAtIndexOptions) => Promise<void>;
-  playNext: (autoAdvance?: boolean) => Promise<void>;
+  playNext: (autoAdvance?: boolean, isSkipContinuation?: boolean) => Promise<void>;
   playPrev: () => Promise<void>;
   togglePlay: () => Promise<void>;
   seek: (time: number) => void;
@@ -59,19 +59,34 @@ interface PlayAtIndexOptions {
   autoAdvance?: boolean;
   attempt?: number;
   failedUrls?: Set<string>;
+  failedSourceIds?: Set<string>;
+  isSkipContinuation?: boolean;
 }
 
-interface AutoAttemptContext {
+interface ActiveAttemptContext {
   gen: number;
   index: number;
   trackName: string;
+  autoAdvance: boolean;
   attempt: number;
   maxRetries: number;
   timeoutSec: number;
   failedUrls: Set<string>;
+  failedSourceIds: Set<string>;
   currentUrl: string | null;
+  currentSourceId: string | null;
   settled: boolean;
 }
+
+interface SourceHealth {
+  consecutiveFailures: number;
+  cooldownUntil: number;
+}
+
+const SOURCE_COOLDOWN_FAILURE_THRESHOLD = 3;
+const SOURCE_COOLDOWN_MS = 3 * 60 * 1000;
+const MAX_CONSECUTIVE_SKIPS = 5;
+const RACE_BATCH_SIZE = 20;
 
 let audioListenersAttached = false;
 let sleepTimerHandle: ReturnType<typeof setInterval> | null = null;
@@ -80,15 +95,57 @@ let scrobbleFinishedFor: number | null = null;
 let loadGeneration = 0;
 let activeRaceAbort: AbortController | null = null;
 let activeWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
-let activeAutoAttempt: AutoAttemptContext | null = null;
+let activeAttempt: ActiveAttemptContext | null = null;
 let suppressPauseUntil = 0;
+let consecutiveSkippedTracks = 0;
+const sourceHealthMap = new Map<string, SourceHealth>();
 
-function clearAutoWatchdog() {
+function isSourceCoolingDown(sourceId: string): boolean {
+  const entry = sourceHealthMap.get(sourceId);
+  if (!entry) return false;
+  if (entry.cooldownUntil > 0 && Date.now() >= entry.cooldownUntil) {
+    entry.cooldownUntil = 0;
+    return false;
+  }
+  return entry.cooldownUntil > 0;
+}
+
+function recordSourceFailure(sourceId: string | null) {
+  if (!sourceId) return;
+  const prev = sourceHealthMap.get(sourceId) ?? { consecutiveFailures: 0, cooldownUntil: 0 };
+  const nextFailures = prev.consecutiveFailures + 1;
+  const cooldownUntil =
+    nextFailures >= SOURCE_COOLDOWN_FAILURE_THRESHOLD
+      ? Date.now() + SOURCE_COOLDOWN_MS
+      : prev.cooldownUntil;
+  sourceHealthMap.set(sourceId, { consecutiveFailures: nextFailures, cooldownUntil });
+}
+
+function recordSourceSuccess(sourceId: string | null) {
+  if (!sourceId) return;
+  sourceHealthMap.delete(sourceId);
+}
+
+export function clearSourceCooldowns() {
+  sourceHealthMap.clear();
+}
+
+function describeMediaError(audio: HTMLAudioElement): string {
+  switch (audio.error?.code) {
+    case 1: return '加载中断';
+    case 2: return '网络错误';
+    case 3: return '解码失败';
+    case 4: return '格式不支持';
+    default: return '播放错误';
+  }
+}
+
+function clearAttemptWatchdog() {
   if (activeWatchdogTimer !== null) {
     clearTimeout(activeWatchdogTimer);
     activeWatchdogTimer = null;
   }
-  activeAutoAttempt = null;
+  activeAttempt = null;
 }
 
 function resetAudioSafely() {
@@ -96,8 +153,8 @@ function resetAudioSafely() {
   audioEngine.reset();
 }
 
-function triggerAutoRetry(reason: 'timeout' | 'error' | 'no_url' | 'play_failed') {
-  const ctx = activeAutoAttempt;
+function triggerRetryOrSkip(reason: string) {
+  const ctx = activeAttempt;
   if (!ctx || ctx.settled || ctx.gen !== loadGeneration) return;
   ctx.settled = true;
 
@@ -105,7 +162,7 @@ function triggerAutoRetry(reason: 'timeout' | 'error' | 'no_url' | 'play_failed'
     clearTimeout(activeWatchdogTimer);
     activeWatchdogTimer = null;
   }
-  activeAutoAttempt = null;
+  activeAttempt = null;
 
   if (activeRaceAbort) {
     activeRaceAbort.abort();
@@ -115,40 +172,62 @@ function triggerAutoRetry(reason: 'timeout' | 'error' | 'no_url' | 'play_failed'
   if (ctx.currentUrl) {
     ctx.failedUrls.add(ctx.currentUrl);
   }
+  if (ctx.currentSourceId) {
+    ctx.failedSourceIds.add(ctx.currentSourceId);
+    recordSourceFailure(ctx.currentSourceId);
+  }
 
   resetAudioSafely();
 
   if (ctx.attempt < ctx.maxRetries) {
     const nextAttempt = ctx.attempt + 1;
-    const msg =
-      reason === 'timeout'
-        ? `加载超时，正在重载 (${nextAttempt}/${ctx.maxRetries})：${ctx.trackName}`
-        : `播放失败，正在重载 (${nextAttempt}/${ctx.maxRetries})：${ctx.trackName}`;
-    useAppStore.getState().toast(msg, 'info');
+    useAppStore
+      .getState()
+      .toast(`播放失败（${reason}），正在换源/重载 (${nextAttempt}/${ctx.maxRetries})：${ctx.trackName}`, 'info');
     void usePlayerStore.getState().playAtIndex(ctx.index, {
-      autoAdvance: true,
+      autoAdvance: ctx.autoAdvance,
       attempt: nextAttempt,
       failedUrls: ctx.failedUrls,
+      failedSourceIds: ctx.failedSourceIds,
+      isSkipContinuation: true,
     });
     return;
   }
 
+  const st = usePlayerStore.getState();
+  const canAdvance = st.queue.length > 1 && (st.repeat === 'all' || st.shuffle || ctx.index + 1 < st.queue.length);
+  if (canAdvance && consecutiveSkippedTracks + 1 < MAX_CONSECUTIVE_SKIPS) {
+    consecutiveSkippedTracks += 1;
+    useAppStore
+      .getState()
+      .toast(`无法播放（${reason}），已自动跳过：${ctx.trackName}`, 'error');
+    void st.playNext(true, true);
+    return;
+  }
+
+  if (canAdvance && consecutiveSkippedTracks + 1 >= MAX_CONSECUTIVE_SKIPS) {
+    consecutiveSkippedTracks = 0;
+    usePlayerStore.setState({ isLoading: false, isPlaying: false });
+    useAppStore
+      .getState()
+      .toast(`连续 ${MAX_CONSECUTIVE_SKIPS} 首歌曲无法播放，已停止，请检查网络或音源`, 'error');
+    return;
+  }
+
+  consecutiveSkippedTracks = 0;
   usePlayerStore.setState({ isLoading: false, isPlaying: false });
   const finalMsg =
     ctx.maxRetries > 0
-      ? `无法播放（已重载 ${ctx.maxRetries} 次）：${ctx.trackName}`
-      : `无法播放：${ctx.trackName}`;
+      ? `无法播放（${reason}，已重载 ${ctx.maxRetries} 次）：${ctx.trackName}`
+      : `无法播放（${reason}）：${ctx.trackName}`;
   useAppStore.getState().toast(finalMsg, 'error');
 }
-
-const RACE_BATCH_SIZE = 20;
-const RACE_PER_SOURCE_TIMEOUT_MS = 10_000;
 
 interface RaceCandidate {
   sourceId: string;
   displayName: string;
   isCustom: boolean;
-  run: (signal: AbortSignal) => Promise<string | null>;
+  run: (signal: AbortSignal) => Promise<{ url: string; latencyMs?: number } | null>;
 }
 
 interface RaceWinner {
@@ -189,8 +268,9 @@ function raceFirstSource(
       const start = performance.now();
       candidate
         .run(batchAbort.signal)
-        .then((url) => {
-          const latencyMs = Math.round(performance.now() - start);
+        .then((res) => {
+          const latencyMs = res?.latencyMs ?? Math.round(performance.now() - start);
+          const url = res?.url;
           if (!settled && url && /^https?:\/\//i.test(url)) {
             const winner: RaceWinner = {
               sourceId: candidate.sourceId,
@@ -315,8 +395,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : get().duration;
         const st = get();
         const nextIdx = activeLyricIndex(st.lyrics, t);
-        if (t > 0.15 && !audio.paused && activeAutoAttempt && activeAutoAttempt.gen === loadGeneration) {
-          clearAutoWatchdog();
+        if (t > 0.15 && !audio.paused && activeAttempt && activeAttempt.gen === loadGeneration) {
+          recordSourceSuccess(activeAttempt.currentSourceId);
+          consecutiveSkippedTracks = 0;
+          clearAttemptWatchdog();
           if (st.isLoading) set({ isLoading: false });
         }
         set({ currentTime: t, duration: dur, activeLyricIdx: nextIdx });
@@ -345,8 +427,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       });
 
       audio.addEventListener('playing', () => {
-        if (activeAutoAttempt && activeAutoAttempt.gen === loadGeneration) {
-          clearAutoWatchdog();
+        if (activeAttempt && activeAttempt.gen === loadGeneration) {
+          recordSourceSuccess(activeAttempt.currentSourceId);
+          consecutiveSkippedTracks = 0;
+          clearAttemptWatchdog();
         }
         set({ isPlaying: true, isLoading: false });
         if (isTauri()) void backend.updateMediaPlayback(true, audio.currentTime || 0).catch(() => {});
@@ -355,13 +439,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
       audio.addEventListener('pause', () => {
         if (
-          activeAutoAttempt &&
-          activeAutoAttempt.gen === loadGeneration &&
-          activeAutoAttempt.currentUrl !== null &&
+          activeAttempt &&
+          activeAttempt.gen === loadGeneration &&
+          activeAttempt.currentUrl !== null &&
           audio.getAttribute('src') &&
           Date.now() > suppressPauseUntil
         ) {
-          clearAutoWatchdog();
+          clearAttemptWatchdog();
           set({ isLoading: false });
         }
         set({ isPlaying: false });
@@ -385,12 +469,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       audio.addEventListener('error', () => {
         if (!audio.getAttribute('src')) return;
         const st = get();
-        if (activeAutoAttempt && activeAutoAttempt.gen === loadGeneration && !activeAutoAttempt.settled) {
-          triggerAutoRetry('error');
+        const reason = describeMediaError(audio);
+        if (activeAttempt && activeAttempt.gen === loadGeneration && !activeAttempt.settled) {
+          triggerRetryOrSkip(reason);
           return;
         }
         if (st.currentTrack && !st.isLoading) {
-          useAppStore.getState().toast(`播放出错：${st.currentTrack.name}`, 'error');
+          useAppStore.getState().toast(`播放出错（${reason}）：${st.currentTrack.name}`, 'error');
         }
       });
     }
@@ -427,9 +512,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const autoAdvance = Boolean(opts?.autoAdvance);
     const attempt = opts?.attempt ?? 0;
     const failedUrls = opts?.failedUrls ?? new Set<string>();
+    const failedSourceIds = opts?.failedSourceIds ?? new Set<string>();
+    if (!opts?.isSkipContinuation) {
+      consecutiveSkippedTracks = 0;
+    }
 
     const gen = ++loadGeneration;
-    clearAutoWatchdog();
+    clearAttemptWatchdog();
     if (activeRaceAbort) {
       activeRaceAbort.abort();
       activeRaceAbort = null;
@@ -439,28 +528,28 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const settings = useSettingsStore.getState();
     const maxRetries = Math.max(0, Math.min(10, Math.round(settings.autoNextRetryCount ?? 3)));
     const timeoutSec = Math.max(2, Math.min(30, Math.round(settings.autoNextRetryTimeoutSec ?? 5)));
-    const attemptTimeoutMs = autoAdvance ? timeoutSec * 1000 : RACE_PER_SOURCE_TIMEOUT_MS;
+    const attemptTimeoutMs = timeoutSec * 1000;
 
-    let attemptCtx: AutoAttemptContext | null = null;
-    if (autoAdvance) {
-      attemptCtx = {
-        gen,
-        index,
-        trackName: track.name,
-        attempt,
-        maxRetries,
-        timeoutSec,
-        failedUrls,
-        currentUrl: null,
-        settled: false,
-      };
-      activeAutoAttempt = attemptCtx;
-      activeWatchdogTimer = setTimeout(() => {
-        if (loadGeneration === gen && activeAutoAttempt === attemptCtx) {
-          triggerAutoRetry('timeout');
-        }
-      }, attemptTimeoutMs);
-    }
+    const attemptCtx: ActiveAttemptContext = {
+      gen,
+      index,
+      trackName: track.name,
+      autoAdvance,
+      attempt,
+      maxRetries,
+      timeoutSec,
+      failedUrls,
+      failedSourceIds,
+      currentUrl: null,
+      currentSourceId: null,
+      settled: false,
+    };
+    activeAttempt = attemptCtx;
+    activeWatchdogTimer = setTimeout(() => {
+      if (loadGeneration === gen && activeAttempt === attemptCtx) {
+        triggerRetryOrSkip('加载超时');
+      }
+    }, attemptTimeoutMs);
 
     set({
       currentIndex: index,
@@ -476,7 +565,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     });
     persistSession(get());
 
-    const isStale = () => loadGeneration !== gen || Boolean(attemptCtx && attemptCtx.settled);
+    const isStale = () => loadGeneration !== gen || attemptCtx.settled;
 
     // Fetch lyrics in parallel
     if (isTauri() && !track.programID) {
@@ -492,11 +581,14 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     let streamUrl: string | null = null;
     let resolvedQuality: string | null = null;
     let unblockedBy: string | null = null;
+    let winningSourceId: string | null = null;
     let trial = false;
+    let lastProbeReason: string | null = null;
 
     let fallbackStreamUrl: string | null = null;
     let fallbackQuality: string | null = null;
     let fallbackUnblockedBy: string | null = null;
+    let fallbackSourceId: string | null = null;
     let fallbackTrial = false;
 
     if (isTauri()) {
@@ -522,29 +614,59 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
       if (isStale()) return;
 
-      // Fallback to unblock sources: race up to 20 enabled sources concurrently and adopt the fastest valid URL.
+      // Fallback to unblock sources: race up to 20 enabled sources concurrently,
+      // probing each returned URL for real playability before adopting it.
       if ((!streamUrl || trial) && settings.unblockEnabled) {
         const csStore = useCustomSourceStore.getState();
         const orderedIds = csStore.effectiveOrder();
         const builtInSet = new Set<string>(settings.enabledBuiltInSources);
 
-        const candidates: RaceCandidate[] = [];
-        for (const sourceId of orderedIds) {
+        const buildCandidate = (sourceId: string): RaceCandidate | null => {
+          if (failedSourceIds.has(sourceId)) return null;
+
+          const wrapWithProbe = (
+            displayName: string,
+            isCustom: boolean,
+            fetchRawUrl: (signal: AbortSignal) => Promise<string | null>
+          ): RaceCandidate => ({
+            sourceId,
+            displayName,
+            isCustom,
+            run: async (signal) => {
+              const start = performance.now();
+              const rawUrl = await fetchRawUrl(signal);
+              if (!rawUrl || signal.aborted || !/^https?:\/\//i.test(rawUrl)) return null;
+              if (failedUrls.has(rawUrl)) {
+                return { url: rawUrl, latencyMs: Math.round(performance.now() - start) };
+              }
+              const probeTimeout = Math.max(1500, Math.min(attemptTimeoutMs, 4000));
+              const probe = await backend.probeAudioUrl(rawUrl, probeTimeout).catch(() => null);
+              if (signal.aborted) return null;
+              if (!probe || !probe.ok) {
+                lastProbeReason = probe?.reason || '链接不可播放';
+                recordSourceFailure(sourceId);
+                return null;
+              }
+              return {
+                url: probe.finalUrl || rawUrl,
+                latencyMs: Math.round(performance.now() - start),
+              };
+            },
+          });
+
           if (sourceId.startsWith('custom:')) {
             const cid = sourceId.slice('custom:'.length);
             const record = csStore.records.find((r) => r.id === cid);
-            if (!record || !record.isEnabled || track.programID) continue;
-            candidates.push({
-              sourceId,
-              displayName: record.metadata.name,
-              isCustom: true,
-              run: (signal) =>
-                customSourceHost.resolve(record, track, settings.audioQuality, {
-                  timeoutMs: attemptTimeoutMs,
-                  signal,
-                }),
-            });
-          } else if (builtInSet.has(sourceId) && (!track.programID || sourceId === 'pyncmd')) {
+            if (!record || !record.isEnabled || track.programID) return null;
+            return wrapWithProbe(record.metadata.name, true, (signal) =>
+              customSourceHost.resolve(record, track, settings.audioQuality, {
+                timeoutMs: attemptTimeoutMs,
+                signal,
+              })
+            );
+          }
+
+          if (builtInSet.has(sourceId) && (!track.programID || sourceId === 'pyncmd')) {
             const builtInName =
               sourceId === 'pyncmd'
                 ? 'pyncmd'
@@ -553,57 +675,78 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
                   : sourceId === 'kuwo'
                     ? '酷我音乐'
                     : sourceId;
-            candidates.push({
-              sourceId,
-              displayName: builtInName,
-              isCustom: false,
-              run: async () => {
-                const unblocked = await backend.resolveUnblock(
-                  {
-                    id: track.id,
-                    name: track.name,
-                    artist: track.artists[0]?.name ?? '',
-                    duration_ms: track.durationMS,
-                    is_program: Boolean(track.programID),
-                  },
-                  [sourceId]
-                );
-                return unblocked?.url ?? null;
-              },
+            return wrapWithProbe(builtInName, false, async () => {
+              const unblocked = await backend.resolveUnblock(
+                {
+                  id: track.id,
+                  name: track.name,
+                  artist: track.artists[0]?.name ?? '',
+                  duration_ms: track.durationMS,
+                  is_program: Boolean(track.programID),
+                },
+                [sourceId]
+              );
+              return unblocked?.url ?? null;
             });
           }
+
+          return null;
+        };
+
+        const healthyCandidates: RaceCandidate[] = [];
+        const coolingCandidates: RaceCandidate[] = [];
+        for (const sourceId of orderedIds) {
+          const candidate = buildCandidate(sourceId);
+          if (!candidate) continue;
+          if (isSourceCoolingDown(sourceId)) {
+            coolingCandidates.push(candidate);
+          } else {
+            healthyCandidates.push(candidate);
+          }
         }
+        const candidateGroups =
+          healthyCandidates.length > 0 && coolingCandidates.length > 0
+            ? [healthyCandidates, coolingCandidates]
+            : healthyCandidates.length > 0
+              ? [healthyCandidates]
+              : coolingCandidates.length > 0
+                ? [coolingCandidates]
+                : [];
 
         const raceController = new AbortController();
         activeRaceAbort = raceController;
         try {
           let fallbackWinner: RaceWinner | null = null;
-          for (let offset = 0; offset < candidates.length; offset += RACE_BATCH_SIZE) {
-            if (isStale() || raceController.signal.aborted) return;
-            const batch = candidates.slice(offset, offset + RACE_BATCH_SIZE);
-            const winner = await raceFirstSource(batch, raceController.signal, failedUrls);
-            if (isStale()) return;
-            if (winner) {
-              if (!failedUrls.has(winner.url)) {
-                streamUrl = winner.url;
-                unblockedBy = winner.displayName;
-                resolvedQuality = winner.isCustom ? '自定义音源' : '解锁音源';
-                trial = false;
-                csStore.setLatency(winner.sourceId, {
-                  status: 'ok',
-                  ms: winner.latencyMs,
-                  testedAt: Date.now(),
-                });
-                break;
-              }
-              if (!fallbackWinner) {
-                fallbackWinner = winner;
+          outer: for (const group of candidateGroups) {
+            for (let offset = 0; offset < group.length; offset += RACE_BATCH_SIZE) {
+              if (isStale() || raceController.signal.aborted) return;
+              const batch = group.slice(offset, offset + RACE_BATCH_SIZE);
+              const winner = await raceFirstSource(batch, raceController.signal, failedUrls);
+              if (isStale()) return;
+              if (winner) {
+                if (!failedUrls.has(winner.url)) {
+                  streamUrl = winner.url;
+                  unblockedBy = winner.displayName;
+                  winningSourceId = winner.sourceId;
+                  resolvedQuality = winner.isCustom ? '自定义音源' : '解锁音源';
+                  trial = false;
+                  csStore.setLatency(winner.sourceId, {
+                    status: 'ok',
+                    ms: winner.latencyMs,
+                    testedAt: Date.now(),
+                  });
+                  break outer;
+                }
+                if (!fallbackWinner) {
+                  fallbackWinner = winner;
+                }
               }
             }
           }
           if (!streamUrl && fallbackWinner) {
             fallbackStreamUrl = fallbackWinner.url;
             fallbackUnblockedBy = fallbackWinner.displayName;
+            fallbackSourceId = fallbackWinner.sourceId;
             fallbackQuality = fallbackWinner.isCustom ? '自定义音源' : '解锁音源';
             fallbackTrial = false;
           }
@@ -621,41 +764,42 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       streamUrl = fallbackStreamUrl;
       resolvedQuality = fallbackQuality;
       unblockedBy = fallbackUnblockedBy;
+      winningSourceId = fallbackSourceId;
       trial = fallbackTrial;
     }
 
     if (!streamUrl) {
-      if (attemptCtx) {
-        triggerAutoRetry('no_url');
-        return;
-      }
-      set({ isLoading: false, isPlaying: false });
-      useAppStore.getState().toast(`暂无可用音源：${track.name}`, 'error');
+      triggerRetryOrSkip(lastProbeReason || '无可用音源');
       return;
     }
 
-    if (attemptCtx) {
-      attemptCtx.currentUrl = streamUrl;
+    attemptCtx.currentUrl = streamUrl;
+    attemptCtx.currentSourceId = winningSourceId;
+
+    // Route third-party unlocked streams through the loopback proxy to avoid
+    // WebView2 mixed-content blocks and Referer/Origin 403 rejections.
+    let playbackUrl = streamUrl;
+    if (isTauri() && unblockedBy) {
+      try {
+        playbackUrl = await backend.proxyAudioUrl(streamUrl);
+      } catch {
+        playbackUrl = streamUrl;
+      }
+      if (isStale()) return;
     }
 
     set({
       actualQuality: resolvedQuality,
       unblockedSource: unblockedBy,
       isTrial: trial,
-      isLoading: Boolean(attemptCtx),
+      isLoading: true,
     });
 
-    // Try playing directly (guaranteed sound even if CDN lacks CORS headers).
-    // If EQ is enabled, only attach CORS graph when safe.
     try {
-      await audioEngine.loadAndPlay(streamUrl, false);
+      await audioEngine.loadAndPlay(playbackUrl, false);
     } catch {
       if (isStale()) return;
-      if (attemptCtx) {
-        triggerAutoRetry('play_failed');
-        return;
-      }
-      set({ isPlaying: false });
+      triggerRetryOrSkip('播放请求被拒');
       return;
     }
 
@@ -679,7 +823,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     get().pushDesktopLyrics();
   },
 
-  playNext: async (autoAdvance = false) => {
+  playNext: async (autoAdvance = false, isSkipContinuation = false) => {
     const st = get();
     if (st.queue.length === 0) return;
 
@@ -690,7 +834,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         if (more.length > 0) {
           const nextQueue = [...st.queue, ...more];
           set({ queue: nextQueue });
-          await get().playAtIndex(st.currentIndex + 1, { autoAdvance });
+          await get().playAtIndex(st.currentIndex + 1, { autoAdvance, isSkipContinuation });
           return;
         }
       } catch {}
@@ -701,17 +845,17 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       while (nextIdx === st.currentIndex) {
         nextIdx = Math.floor(Math.random() * st.queue.length);
       }
-      await st.playAtIndex(nextIdx, { autoAdvance });
+      await st.playAtIndex(nextIdx, { autoAdvance, isSkipContinuation });
       return;
     }
 
     const nextIdx = st.currentIndex + 1;
     if (nextIdx < st.queue.length) {
-      await st.playAtIndex(nextIdx, { autoAdvance });
+      await st.playAtIndex(nextIdx, { autoAdvance, isSkipContinuation });
     } else if (st.repeat === 'all') {
-      await st.playAtIndex(0, { autoAdvance });
+      await st.playAtIndex(0, { autoAdvance, isSkipContinuation });
     } else {
-      clearAutoWatchdog();
+      clearAttemptWatchdog();
       audioEngine.pause();
     }
   },
@@ -734,8 +878,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   togglePlay: async () => {
     const st = get();
     if (!st.currentTrack) return;
-    if (st.isPlaying || (activeAutoAttempt && st.isLoading)) {
-      clearAutoWatchdog();
+    if (st.isPlaying || (activeAttempt && st.isLoading)) {
+      clearAttemptWatchdog();
       set({ isLoading: false });
       audioEngine.pause();
     } else {
@@ -748,7 +892,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   seek: (time) => {
-    clearAutoWatchdog();
+    clearAttemptWatchdog();
     audioEngine.seek(time);
     set({ currentTime: time, activeLyricIdx: activeLyricIndex(get().lyrics, time) });
     if (isTauri()) void backend.updateMediaPlayback(get().isPlaying, time).catch(() => {});
@@ -812,7 +956,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   clearQueue: () => {
-    clearAutoWatchdog();
+    clearAttemptWatchdog();
+    consecutiveSkippedTracks = 0;
     if (activeRaceAbort) {
       activeRaceAbort.abort();
       activeRaceAbort = null;

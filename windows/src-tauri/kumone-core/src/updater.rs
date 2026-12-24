@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
-pub const CURRENT_VERSION: &str = "0.4.2";
+pub const CURRENT_VERSION: &str = "0.4.2.4";
 const REPO_RELEASES_URL: &str =
     "https://api.github.com/repos/StarrySkyehk/kumone_Windows/releases/latest";
 
@@ -47,7 +47,7 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 pub async fn check_for_updates() -> Result<UpdateCheckResult, String> {
     let client = Client::builder()
         .timeout(Duration::from_secs(10))
-        .user_agent("Kumone-Windows/0.4.2")
+        .user_agent("Kumone-Windows/0.4.2.4")
         .build()
         .map_err(|e| e.to_string())?;
 

@@ -39,6 +39,16 @@ export interface UpdateCheckResult {
   published_at?: string | null;
 }
 
+export interface AudioProbeResult {
+  ok: boolean;
+  status?: number | null;
+  contentType?: string | null;
+  contentLength?: number | null;
+  reason?: string | null;
+  finalUrl?: string | null;
+  latencyMs: number;
+}
+
 export interface ResolvedAudioSource {
   id: string;
   display_name: string;
@@ -85,6 +95,9 @@ export const backend = {
     track: { id: number; name: string; artist: string; duration_ms: number; is_program?: boolean },
     order: string[]
   ) => safeInvoke<ResolvedAudioSource | null>('resolve_unblock', { track, order }),
+  probeAudioUrl: (url: string, timeoutMs?: number) =>
+    safeInvoke<AudioProbeResult>('probe_audio_url', { url, timeoutMs: timeoutMs ?? null }),
+  proxyAudioUrl: (url: string) => safeInvoke<string>('proxy_audio_url', { url }),
   customSourcesList: () => safeInvoke<any[]>('custom_sources_list'),
   customSourceGetScript: (id: string) => safeInvoke<string>('custom_source_get_script', { id }),
   customSourceImportText: (script: string, originUrl?: string | null, fallbackName?: string | null) =>

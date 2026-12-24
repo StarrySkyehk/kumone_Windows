@@ -1,4 +1,5 @@
 pub mod api;
+pub mod audio_probe;
 pub mod client;
 pub mod crypto;
 pub mod custom_sources;
@@ -6,6 +7,8 @@ pub mod storage;
 pub mod unblock;
 pub mod updater;
 pub mod upstream;
+
+pub use reqwest;
 
 use client::MusicClient;
 use custom_sources::CustomSourceStore;

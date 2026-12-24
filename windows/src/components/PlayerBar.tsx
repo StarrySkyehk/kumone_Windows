@@ -90,8 +90,11 @@ export const PlayerBar: React.FC = () => {
                 {currentTrack?.name ?? t.nothingPlaying}
               </button>
               {unblockedSource && (
-                <span className="flex-shrink-0 text-[9px] px-1 py-px rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">
-                  {t.unblockedBadge}
+                <span
+                  title={`${t.unblockedBadge} · ${unblockedSource}`}
+                  className="flex-shrink-0 max-w-[110px] truncate text-[9px] px-1 py-px rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold"
+                >
+                  {`${t.unblockedBadge} · ${unblockedSource}`}
                 </span>
               )}
             </div>

@@ -148,7 +148,7 @@ async fn resolve_pyncmd(client: &Client, track: &UnblockTrackQuery) -> Option<Re
     Some(ResolvedAudioSource {
         id: "pyncmd".to_string(),
         display_name: "pyncmd".to_string(),
-        url: raw_url.replace("http://", "https://"),
+        url: raw_url.to_string(),
     })
 }
 

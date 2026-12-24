@@ -1,7 +1,9 @@
+mod audio_proxy;
 mod media;
 
 use kumone_core::{
     api,
+    audio_probe::{self, ProbeResult},
     custom_sources::{self, CustomHttpRequest, CustomHttpResponse, CustomSourceRecord, LookupSongMatch},
     storage,
     unblock::{self, ResolvedAudioSource, UnblockTrackQuery},
@@ -213,6 +215,19 @@ async fn resolve_unblock(
     order: Vec<String>,
 ) -> Option<ResolvedAudioSource> {
     unblock::resolve_unblock(&track, &order).await
+}
+
+#[tauri::command]
+async fn probe_audio_url(url: String, timeout_ms: Option<u64>) -> Result<ProbeResult, String> {
+    Ok(audio_probe::probe_audio_url(&url, timeout_ms.unwrap_or(4_000)).await)
+}
+
+#[tauri::command]
+fn proxy_audio_url(app: AppHandle, url: String) -> Result<String, String> {
+    let proxy = app
+        .try_state::<audio_proxy::AudioProxyState>()
+        .ok_or_else(|| "本地音频代理未启动".to_string())?;
+    proxy.wrap_url(&url)
 }
 
 // ---------------------------------------------------------------------------
@@ -526,6 +541,15 @@ pub fn run() {
         .setup(|app| {
             let _ = setup_tray(app.handle());
 
+            match tauri::async_runtime::block_on(audio_proxy::AudioProxyState::start()) {
+                Ok(proxy) => {
+                    app.manage(proxy);
+                }
+                Err(e) => {
+                    eprintln!("audio proxy init failed: {e}");
+                }
+            }
+
             #[cfg(windows)]
             if let Some(main_win) = app.get_webview_window("main") {
                 // Apply subtle Windows 11 Mica/Acrylic vibrancy when supported.
@@ -589,6 +613,8 @@ pub fn run() {
             scrobble_start,
             scrobble_finish,
             resolve_unblock,
+            probe_audio_url,
+            proxy_audio_url,
             custom_sources_list,
             custom_source_get_script,
             custom_source_import_text,
