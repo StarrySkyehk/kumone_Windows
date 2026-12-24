@@ -46,6 +46,7 @@ interface PlayerStore {
   insertNext: (track: Track) => void;
   addToQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
+  moveInQueue: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
   startPersonalFM: () => Promise<void>;
   trashCurrentFM: () => Promise<void>;
@@ -298,9 +299,53 @@ function raceFirstSource(
   });
 }
 
+let originalQueue: Track[] = [];
+
+function shuffleTracks(tracks: Track[], currentIndex: number): { queue: Track[]; currentIndex: number } {
+  if (tracks.length <= 1) {
+    return { queue: [...tracks], currentIndex };
+  }
+  const hasCurrent = currentIndex >= 0 && currentIndex < tracks.length;
+  const current = hasCurrent ? tracks[currentIndex] : null;
+  const rest = hasCurrent ? tracks.filter((_, idx) => idx !== currentIndex) : [...tracks];
+  for (let i = rest.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  if (current) {
+    return { queue: [current, ...rest], currentIndex: 0 };
+  }
+  return { queue: rest, currentIndex: -1 };
+}
+
+function reconcileRestoredQueue(original: Track[], live: Track[]): Track[] {
+  const liveById = new Map<number, Track[]>();
+  for (const t of live) {
+    const bucket = liveById.get(t.id);
+    if (bucket) bucket.push(t);
+    else liveById.set(t.id, [t]);
+  }
+  const restored: Track[] = [];
+  for (const t of original) {
+    const bucket = liveById.get(t.id);
+    if (bucket && bucket.length > 0) {
+      restored.push(bucket.shift()!);
+    }
+  }
+  // Preserve any tracks appended while shuffle was enabled.
+  for (const t of live) {
+    const bucket = liveById.get(t.id);
+    if (bucket && bucket.length > 0) {
+      restored.push(bucket.shift()!);
+    }
+  }
+  return restored;
+}
+
 function persistSession(state: PlayerStore) {
   const payload = {
     queue: state.queue.slice(0, 200),
+    originalQueue: originalQueue.slice(0, 200),
     currentIndex: state.currentIndex,
     currentTime: state.currentTime,
     volume: state.volume,
@@ -364,6 +409,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       const vol = typeof saved.volume === 'number' ? saved.volume : 0.78;
       audioEngine.setVolume(vol);
       const q: Track[] = Array.isArray(saved.queue) ? saved.queue : [];
+      originalQueue = Array.isArray(saved.originalQueue) ? saved.originalQueue : [];
       const idx =
         typeof saved.currentIndex === 'number' && saved.currentIndex >= 0 && saved.currentIndex < q.length
           ? saved.currentIndex
@@ -493,13 +539,25 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   playTrack: async (track, queue, sourceId = 0, opts) => {
-    const newQueue = queue && queue.length > 0 ? queue : [track];
-    const idx = Math.max(0, newQueue.findIndex((t) => t.id === track.id));
+    const rawQueue = queue && queue.length > 0 ? [...queue] : [track];
+    const naturalIdx = Math.max(0, rawQueue.findIndex((t) => t.id === track.id));
+    const isFM = Boolean(opts?.fm);
+    const shouldShuffle = get().shuffle && !isFM && rawQueue.length > 1;
+    let nextQueue = rawQueue;
+    let idx = naturalIdx;
+    if (shouldShuffle) {
+      originalQueue = rawQueue;
+      const shuffled = shuffleTracks(rawQueue, naturalIdx);
+      nextQueue = shuffled.queue;
+      idx = shuffled.currentIndex;
+    } else {
+      originalQueue = [];
+    }
     set({
-      queue: newQueue,
+      queue: nextQueue,
       currentIndex: idx,
       sourceId,
-      isFM: Boolean(opts?.fm),
+      isFM,
       isHeartbeat: Boolean(opts?.heartbeat),
     });
     await get().playAtIndex(idx);
@@ -833,20 +891,14 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         const more = (await musicApi.personalFM()).map(normalizeTrack);
         if (more.length > 0) {
           const nextQueue = [...st.queue, ...more];
+          if (originalQueue.length > 0) {
+            originalQueue = [...originalQueue, ...more];
+          }
           set({ queue: nextQueue });
           await get().playAtIndex(st.currentIndex + 1, { autoAdvance, isSkipContinuation });
           return;
         }
       } catch {}
-    }
-
-    if (st.shuffle && st.queue.length > 1) {
-      let nextIdx = st.currentIndex;
-      while (nextIdx === st.currentIndex) {
-        nextIdx = Math.floor(Math.random() * st.queue.length);
-      }
-      await st.playAtIndex(nextIdx, { autoAdvance, isSkipContinuation });
-      return;
     }
 
     const nextIdx = st.currentIndex + 1;
@@ -918,7 +970,32 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     }
   },
 
-  toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
+  toggleShuffle: () => {
+    const st = get();
+    if (!st.shuffle) {
+      originalQueue = [...st.queue];
+      const shuffled = shuffleTracks(st.queue, st.currentIndex);
+      set({
+        shuffle: true,
+        queue: shuffled.queue,
+        currentIndex: shuffled.currentIndex,
+      });
+    } else {
+      if (originalQueue.length > 0) {
+        const restored = reconcileRestoredQueue(originalQueue, st.queue);
+        const curIdx = st.currentTrack ? restored.findIndex((t) => t.id === st.currentTrack!.id) : -1;
+        originalQueue = [];
+        set({
+          shuffle: false,
+          queue: restored,
+          currentIndex: curIdx >= 0 ? curIdx : restored.length > 0 ? 0 : -1,
+        });
+      } else {
+        set({ shuffle: false });
+      }
+    }
+    persistSession(get());
+  },
 
   cycleRepeat: () => {
     const order: RepeatMode[] = ['all', 'one', 'off'];
@@ -931,6 +1008,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const copy = st.queue.filter((t) => t.id !== track.id);
     const curIdx = st.currentTrack ? copy.findIndex((t) => t.id === st.currentTrack!.id) : -1;
     copy.splice(curIdx + 1, 0, track);
+    if (originalQueue.length > 0 && !originalQueue.some((t) => t.id === track.id)) {
+      originalQueue = [...originalQueue, track];
+    }
     set({ queue: copy, currentIndex: curIdx });
     useAppStore.getState().toast(`已设为下一首播放：${track.name}`, 'success');
     persistSession(get());
@@ -939,6 +1019,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   addToQueue: (track) => {
     const st = get();
     if (st.queue.some((t) => t.id === track.id)) return;
+    if (originalQueue.length > 0 && !originalQueue.some((t) => t.id === track.id)) {
+      originalQueue = [...originalQueue, track];
+    }
     set({ queue: [...st.queue, track] });
     useAppStore.getState().toast(`已加入播放队列：${track.name}`, 'success');
     persistSession(get());
@@ -946,8 +1029,12 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
   removeFromQueue: (index) => {
     const st = get();
+    if (index < 0 || index >= st.queue.length) return;
     const copy = [...st.queue];
-    copy.splice(index, 1);
+    const [removed] = copy.splice(index, 1);
+    if (removed && originalQueue.length > 0) {
+      originalQueue = originalQueue.filter((t) => t.id !== removed.id);
+    }
     let nextIdx = st.currentIndex;
     if (index < st.currentIndex) nextIdx -= 1;
     else if (index === st.currentIndex) nextIdx = Math.min(nextIdx, copy.length - 1);
@@ -955,9 +1042,37 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     persistSession(get());
   },
 
+  moveInQueue: (fromIndex, toIndex) => {
+    const st = get();
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= st.queue.length ||
+      toIndex >= st.queue.length
+    ) {
+      return;
+    }
+    const copy = [...st.queue];
+    const [moved] = copy.splice(fromIndex, 1);
+    copy.splice(toIndex, 0, moved);
+
+    let nextIdx = st.currentIndex;
+    if (st.currentIndex === fromIndex) {
+      nextIdx = toIndex;
+    } else if (fromIndex < st.currentIndex && toIndex >= st.currentIndex) {
+      nextIdx -= 1;
+    } else if (fromIndex > st.currentIndex && toIndex <= st.currentIndex) {
+      nextIdx += 1;
+    }
+    set({ queue: copy, currentIndex: nextIdx });
+    persistSession(get());
+  },
+
   clearQueue: () => {
     clearAttemptWatchdog();
     consecutiveSkippedTracks = 0;
+    originalQueue = [];
     if (activeRaceAbort) {
       activeRaceAbort.abort();
       activeRaceAbort = null;
