@@ -156,6 +156,18 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     applyAppearance(merged.appearance);
     audioEngine.applyEq(merged.eq.enabled, merged.eq.preamp, merged.eq.gains);
 
+    if (isTauri()) {
+      const { visible, locked } = merged.desktopLyrics;
+      await backend.setDesktopLyricsLocked(locked).catch(() => {});
+      if (visible) {
+        await backend.setDesktopLyricsVisible(true).catch(() => {});
+        // Re-apply after show so WS_EX_TRANSPARENT click-through reliably sticks on Windows.
+        if (locked) {
+          await backend.setDesktopLyricsLocked(true).catch(() => {});
+        }
+      }
+    }
+
     window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
       if (get().appearance === 'system') applyAppearance('system');
     });
@@ -171,8 +183,18 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set({ desktopLyrics: next });
     persistSettings(get());
     if (isTauri()) {
-      if ('visible' in patch) void backend.setDesktopLyricsVisible(next.visible).catch(() => {});
-      if ('locked' in patch) void backend.setDesktopLyricsLocked(next.locked).catch(() => {});
+      if ('visible' in patch) {
+        void backend
+          .setDesktopLyricsVisible(next.visible)
+          .then(() => {
+            if ('locked' in patch || (next.visible && next.locked)) {
+              return backend.setDesktopLyricsLocked(next.locked);
+            }
+          })
+          .catch(() => {});
+      } else if ('locked' in patch) {
+        void backend.setDesktopLyricsLocked(next.locked).catch(() => {});
+      }
     }
   },
 

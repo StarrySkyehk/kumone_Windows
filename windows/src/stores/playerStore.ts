@@ -428,8 +428,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       if (idx >= 0 && q[idx]?.id && isTauri()) {
         backend.songLyric(q[idx].id).then((raw) => {
           set({ lyrics: parseLyricsResponse(raw) });
+          get().pushDesktopLyrics();
         }).catch(() => {});
       }
+      get().pushDesktopLyrics();
     }
 
     if (!audioListenersAttached) {

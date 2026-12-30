@@ -44,12 +44,19 @@ export const DesktopLyrics: React.FC = () => {
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
+    let cancelled = false;
     listen<LyricsSyncPayload>('kumone://lyrics-state', (e) => {
       if (e.payload) setData(e.payload);
     }).then((fn) => {
+      if (cancelled) {
+        fn();
+        return;
+      }
       unlisten = fn;
+      void backend.lyricsWindowCommand('request-sync').catch(() => {});
     });
     return () => {
+      cancelled = true;
       unlisten?.();
     };
   }, []);

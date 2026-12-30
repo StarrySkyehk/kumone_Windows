@@ -78,21 +78,30 @@ export const App: React.FC = () => {
           if (e.payload === 'toggle') void p.togglePlay();
           if (e.payload === 'next') void p.playNext();
           if (e.payload === 'prev') void p.playPrev();
+          if (e.payload === 'request-sync') p.pushDesktopLyrics();
         })
       );
       unlisteners.push(
         await listen<boolean>('kumone://desktop-lyrics-visibility', (e) => {
-          useSettingsStore.setState((s) => ({
-            desktopLyrics: { ...s.desktopLyrics, visible: Boolean(e.payload) },
-          }));
-          if (e.payload) usePlayerStore.getState().pushDesktopLyrics();
+          const visible = Boolean(e.payload);
+          const settings = useSettingsStore.getState();
+          if (settings.desktopLyrics.visible !== visible) {
+            settings.update({
+              desktopLyrics: { ...settings.desktopLyrics, visible },
+            });
+          }
+          if (visible) usePlayerStore.getState().pushDesktopLyrics();
         })
       );
       unlisteners.push(
         await listen<boolean>('kumone://desktop-lyrics-locked', (e) => {
-          useSettingsStore.setState((s) => ({
-            desktopLyrics: { ...s.desktopLyrics, locked: Boolean(e.payload) },
-          }));
+          const locked = Boolean(e.payload);
+          const settings = useSettingsStore.getState();
+          if (settings.desktopLyrics.locked !== locked) {
+            settings.update({
+              desktopLyrics: { ...settings.desktopLyrics, locked },
+            });
+          }
         })
       );
     };
