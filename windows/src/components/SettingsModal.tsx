@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowDownToLine,
   CheckCircle2,
   Download,
   LogOut,
@@ -231,6 +232,51 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => s.updateDesktopLyrics({ karaoke: v })}
               />
             </Row>
+            <Row label="桌面歌词半透明衬底">
+              <Toggle
+                checked={s.desktopLyrics.showBackground}
+                onChange={(v) => s.updateDesktopLyrics({ showBackground: v })}
+              />
+            </Row>
+            {s.desktopLyrics.showBackground && (
+              <Row label={`衬底背景颜色深度 (${Math.round(s.desktopLyrics.backgroundOpacity * 100)}%)`}>
+                <input
+                  type="range"
+                  min={5}
+                  max={95}
+                  step={1}
+                  value={Math.round(s.desktopLyrics.backgroundOpacity * 100)}
+                  onChange={(e) =>
+                    s.updateDesktopLyrics({ backgroundOpacity: Number(e.target.value) / 100 })
+                  }
+                  className="km-range w-32"
+                  style={{ background: 'var(--km-border-strong)', height: '4px', borderRadius: '999px' }}
+                />
+              </Row>
+            )}
+            <Row label="桌面歌词文字描边">
+              <Toggle
+                checked={s.desktopLyrics.textStroke}
+                onChange={(v) => s.updateDesktopLyrics({ textStroke: v })}
+              />
+            </Row>
+            <Row label="桌面歌词位置">
+              <button
+                onClick={async () => {
+                  if (!isTauri()) return;
+                  try {
+                    await backend.centerDesktopLyrics();
+                    toast('已将桌面歌词置中到屏幕底部', 'success');
+                  } catch (e: any) {
+                    toast(typeof e === 'string' ? e : e?.message || '置中失败', 'error');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--km-card-active)] hover:opacity-85 text-[12px] font-medium cursor-pointer"
+              >
+                <ArrowDownToLine className="w-3.5 h-3.5" />
+                <span>一键置中屏幕底部</span>
+              </button>
+            </Row>
             <Row label={`桌面歌词字号 (${s.desktopLyrics.fontSize}px)`}>
               <input
                 type="range"
@@ -310,7 +356,7 @@ export const SettingsModal: React.FC = () => {
 
           {/* About */}
           <Section title={t.aboutSection}>
-            <Row label="Kumone Windows (雲の音) v0.4.2.4">
+            <Row label="Kumone Windows (雲の音) v0.4.2.5">
               <button
                 onClick={() => void handleCheckUpdate()}
                 disabled={checkingUpdate}

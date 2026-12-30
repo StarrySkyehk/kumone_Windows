@@ -387,6 +387,52 @@ fn set_desktop_lyrics_locked(app: AppHandle, locked: bool) -> Result<(), String>
 }
 
 #[tauri::command]
+fn center_desktop_lyrics(app: AppHandle) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("desktop_lyrics") else {
+        return Err("桌面歌词窗口未创建".to_string());
+    };
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| {
+            app.get_webview_window("main")
+                .and_then(|mw| mw.current_monitor().ok().flatten())
+        })
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .ok_or_else(|| "无法获取显示器信息".to_string())?;
+
+    let area = monitor.work_area();
+    let win_size = win.outer_size().map_err(|e| e.to_string())?;
+    let scale = monitor.scale_factor();
+    let margin_bottom = (16.0 * scale).round() as i32;
+
+    let mut x = area.position.x + ((area.size.width as i32 - win_size.width as i32) / 2);
+    let mut y = area.position.y + area.size.height as i32 - win_size.height as i32 - margin_bottom;
+    if x < area.position.x {
+        x = area.position.x;
+    }
+    if y < area.position.y {
+        y = area.position.y;
+    }
+
+    win.set_position(tauri::PhysicalPosition::new(x, y))
+        .map_err(|e| e.to_string())?;
+
+    if let Some(state) = app.try_state::<AppState>() {
+        let win_scale = win.scale_factor().unwrap_or(scale);
+        let lx = x as f64 / win_scale;
+        let ly = y as f64 / win_scale;
+        let _ = storage::save_json(
+            &state.core.app_dir.join("lyrics_window.json"),
+            &json!({ "x": lx, "y": ly }),
+        );
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
 fn sync_desktop_lyrics(app: AppHandle, payload: Value) {
     let _ = app.emit_to("desktop_lyrics", "kumone://lyrics-state", payload);
 }
@@ -631,6 +677,7 @@ pub fn run() {
             check_updates,
             set_desktop_lyrics_visible,
             set_desktop_lyrics_locked,
+            center_desktop_lyrics,
             sync_desktop_lyrics,
             lyrics_window_command,
             update_media_metadata,

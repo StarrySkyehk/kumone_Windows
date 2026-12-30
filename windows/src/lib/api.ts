@@ -144,6 +144,7 @@ export const backend = {
     safeInvoke<void>('set_desktop_lyrics_visible', { visible }),
   setDesktopLyricsLocked: (locked: boolean) =>
     safeInvoke<void>('set_desktop_lyrics_locked', { locked }),
+  centerDesktopLyrics: () => safeInvoke<void>('center_desktop_lyrics'),
   syncDesktopLyrics: (payload: any) => safeInvoke<void>('sync_desktop_lyrics', { payload }),
   lyricsWindowCommand: (action: string) => safeInvoke<void>('lyrics_window_command', { action }),
   updateMediaMetadata: (meta: {

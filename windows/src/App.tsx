@@ -37,6 +37,7 @@ export const App: React.FC = () => {
   const app = useAppStore();
   const route = currentRoute(app);
   const hydrateSettings = useSettingsStore((s) => s.hydrate);
+  const desktopLyrics = useSettingsStore((s) => s.desktopLyrics);
   const hydrateCustomSources = useCustomSourceStore((s) => s.hydrate);
   const initPlayer = usePlayerStore((s) => s.init);
 
@@ -48,6 +49,12 @@ export const App: React.FC = () => {
       await app.bootstrap();
     })();
   }, []);
+
+  useEffect(() => {
+    if (desktopLyrics.visible) {
+      usePlayerStore.getState().pushDesktopLyrics();
+    }
+  }, [desktopLyrics]);
 
   // Tauri global events: SMTC media keys, tray controls, desktop lyrics controls
   useEffect(() => {

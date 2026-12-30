@@ -244,6 +244,12 @@ input[type="range"].km-range:hover::-webkit-slider-thumb {
     0 0 2px rgba(0, 0, 0, 0.75);
 }
 
+.lyrics-stroke-outline {
+  color: transparent;
+  -webkit-text-stroke: 3.5px rgba(0, 0, 0, 0.88);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
 /* Karaoke wipe line */
 .karaoke-text {
   background-clip: text;

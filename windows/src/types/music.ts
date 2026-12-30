@@ -241,6 +241,9 @@ export interface DesktopLyricsSettings {
   opacity: number;
   color: string;
   karaoke: boolean;
+  showBackground: boolean;
+  backgroundOpacity: number; // 0.05..0.95
+  textStroke: boolean;
 }
 
 export interface SettingsState {

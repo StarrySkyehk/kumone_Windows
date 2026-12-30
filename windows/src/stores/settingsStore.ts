@@ -39,6 +39,9 @@ const DEFAULT_SETTINGS: SettingsState = {
     opacity: 0.96,
     color: '#FFFFFF',
     karaoke: true,
+    showBackground: true,
+    backgroundOpacity: 0.55,
+    textStroke: true,
   },
   eq: {
     enabled: false,
@@ -119,6 +122,19 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       desktopLyrics: {
         ...DEFAULT_SETTINGS.desktopLyrics,
         ...(loaded?.desktopLyrics ?? {}),
+        showBackground:
+          typeof loaded?.desktopLyrics?.showBackground === 'boolean'
+            ? loaded.desktopLyrics.showBackground
+            : DEFAULT_SETTINGS.desktopLyrics.showBackground,
+        backgroundOpacity:
+          typeof loaded?.desktopLyrics?.backgroundOpacity === 'number' &&
+          Number.isFinite(loaded.desktopLyrics.backgroundOpacity)
+            ? Math.max(0.05, Math.min(0.95, loaded.desktopLyrics.backgroundOpacity))
+            : DEFAULT_SETTINGS.desktopLyrics.backgroundOpacity,
+        textStroke:
+          typeof loaded?.desktopLyrics?.textStroke === 'boolean'
+            ? loaded.desktopLyrics.textStroke
+            : DEFAULT_SETTINGS.desktopLyrics.textStroke,
       },
       eq: {
         ...DEFAULT_SETTINGS.eq,
