@@ -37,6 +37,7 @@ interface PlayerStore {
   playAtIndex: (index: number, opts?: PlayAtIndexOptions) => Promise<void>;
   playNext: (autoAdvance?: boolean, isSkipContinuation?: boolean) => Promise<void>;
   playPrev: () => Promise<void>;
+  reloadCurrent: () => Promise<void>;
   togglePlay: () => Promise<void>;
   seek: (time: number) => void;
   setVolume: (vol: number) => void;
@@ -383,7 +384,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   isHeartbeat: false,
   currentTime: 0,
   duration: 0,
-  volume: 0.78,
+  volume: 0.55,
   muted: false,
   shuffle: false,
   repeat: 'all',
@@ -406,7 +407,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       } catch {}
     }
     if (saved) {
-      const vol = typeof saved.volume === 'number' ? saved.volume : 0.78;
+      const vol = typeof saved.volume === 'number' ? saved.volume : 0.55;
       audioEngine.setVolume(vol);
       const q: Track[] = Array.isArray(saved.queue) ? saved.queue : [];
       originalQueue = Array.isArray(saved.originalQueue) ? saved.originalQueue : [];
@@ -927,6 +928,18 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     } else if (st.repeat === 'all') {
       await st.playAtIndex(st.queue.length - 1);
     }
+  },
+
+  reloadCurrent: async () => {
+    const st = get();
+    if (!st.currentTrack || st.currentIndex < 0 || st.currentIndex >= st.queue.length) return;
+    useAppStore.getState().toast(`正在重载：${st.currentTrack.name}`, 'info');
+    await st.playAtIndex(st.currentIndex, {
+      autoAdvance: false,
+      attempt: 0,
+      failedUrls: new Set<string>(),
+      failedSourceIds: new Set<string>(),
+    });
   },
 
   togglePlay: async () => {

@@ -7,6 +7,7 @@ import {
   Play,
   Repeat,
   Repeat1,
+  RotateCw,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -48,6 +49,7 @@ export const PlayerBar: React.FC = () => {
     togglePlay,
     playNext,
     playPrev,
+    reloadCurrent,
     seek,
     setVolume,
     toggleMute,
@@ -203,8 +205,16 @@ export const PlayerBar: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Comments, Desktop Lyrics, EQ, Lyrics Drawer, Queue, Volume */}
+        {/* Right: Reload, Comments, Desktop Lyrics, EQ, Lyrics Drawer, Queue, Volume */}
         <div className="flex items-center gap-1 flex-shrink-0">
+          <button
+            onClick={() => void reloadCurrent()}
+            disabled={!currentTrack}
+            className="p-1.5 rounded-lg text-[var(--km-text-secondary)] hover:bg-[var(--km-card-hover)] hover:text-[var(--km-text)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            title={locale === 'en' ? 'Reload current track' : '重载当前歌曲'}
+          >
+            <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
           <button
             onClick={() => currentTrack && setCommentsTrack(currentTrack)}
             className="p-1.5 rounded-lg text-[var(--km-text-secondary)] hover:bg-[var(--km-card-hover)] hover:text-[var(--km-text)] cursor-pointer"
@@ -256,6 +266,7 @@ export const PlayerBar: React.FC = () => {
             <button
               onClick={toggleMute}
               className="p-1.5 text-[var(--km-text-secondary)] hover:text-[var(--km-text)] cursor-pointer"
+              title={muted ? '取消静音' : `静音（当前 ${volPct}%）`}
             >
               {muted || volume === 0 ? (
                 <VolumeX className="w-4 h-4" />
@@ -270,7 +281,8 @@ export const PlayerBar: React.FC = () => {
               step={0.01}
               value={muted ? 0 : volume}
               onChange={(e) => setVolume(Number(e.target.value))}
-              className="km-range w-16"
+              title={`音量 ${volPct}%`}
+              className="km-range w-20"
               style={{
                 background: `linear-gradient(to right, var(--km-text) ${volPct}%, var(--km-border-strong) ${volPct}%)`,
                 height: '4px',

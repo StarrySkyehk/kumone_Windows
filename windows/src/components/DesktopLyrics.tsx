@@ -26,7 +26,9 @@ const DEFAULT_PAYLOAD: LyricsSyncPayload = {
     visible: true,
     locked: false,
     fontSize: 28,
+    subFontSize: 16,
     showTranslation: true,
+    translationFirst: false,
     twoLine: true,
     opacity: 0.96,
     color: '#FFFFFF',
@@ -66,20 +68,23 @@ export const DesktopLyrics: React.FC = () => {
     line && data.settings.karaoke
       ? lineKaraokeProgress(line, data.currentTime)
       : 1;
-  const mainText = line?.text || data.trackTitle || 'Kumone';
-  const subText =
-    data.settings.showTranslation && line?.translation
-      ? line.translation
-      : data.settings.twoLine && data.nextLine?.text
-        ? data.nextLine.text
-        : '';
+  const originalText = line?.text || data.trackTitle || 'Kumone';
+  const translationText = data.settings.showTranslation && line?.translation ? line.translation : '';
+  const nextLineText = data.settings.twoLine && data.nextLine?.text ? data.nextLine.text : '';
+  const isSwapped = Boolean(data.settings.translationFirst && translationText);
+  const mainText = isSwapped ? translationText : originalText;
+  const subText = isSwapped ? originalText : translationText || nextLineText;
 
   const showBg = data.settings.showBackground ?? true;
   const bgOpacity = Math.max(0.05, Math.min(0.95, data.settings.backgroundOpacity ?? 0.55));
   const showStroke = data.settings.textStroke ?? true;
-  const subFontSize = Math.max(13, Math.round(data.settings.fontSize * 0.56));
+  const subFontSize = Math.max(
+    10,
+    Math.min(36, data.settings.subFontSize ?? Math.max(13, Math.round(data.settings.fontSize * 0.56)))
+  );
   const mainStrokeWidth = Math.max(2.5, Math.round((data.settings.fontSize / 28) * 3.5 * 10) / 10);
-  const subStrokeWidth = Math.max(2, Math.round((subFontSize / 16) * 2.5 * 10) / 10);
+  const subStrokeWidth = Math.max(1.8, Math.round((subFontSize / 16) * 2.5 * 10) / 10);
+  const useKaraokeOnMain = Boolean(data.settings.karaoke && line && !isSwapped);
 
   const cmd = (action: string) => {
     if (isTauri()) void backend.lyricsWindowCommand(action).catch(() => {});
@@ -163,7 +168,7 @@ export const DesktopLyrics: React.FC = () => {
               {mainText}
             </span>
           )}
-          {data.settings.karaoke && line ? (
+          {useKaraokeOnMain ? (
             <span
               className="relative block truncate karaoke-text"
               style={{

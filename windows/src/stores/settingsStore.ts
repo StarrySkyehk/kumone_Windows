@@ -34,7 +34,9 @@ const DEFAULT_SETTINGS: SettingsState = {
     visible: false,
     locked: false,
     fontSize: 28,
+    subFontSize: 16,
     showTranslation: true,
+    translationFirst: false,
     twoLine: true,
     opacity: 0.96,
     color: '#FFFFFF',
@@ -122,6 +124,18 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       desktopLyrics: {
         ...DEFAULT_SETTINGS.desktopLyrics,
         ...(loaded?.desktopLyrics ?? {}),
+        subFontSize:
+          typeof loaded?.desktopLyrics?.subFontSize === 'number' &&
+          Number.isFinite(loaded.desktopLyrics.subFontSize)
+            ? Math.max(10, Math.min(36, Math.round(loaded.desktopLyrics.subFontSize)))
+            : Math.max(
+                10,
+                Math.min(36, Math.round((loaded?.desktopLyrics?.fontSize ?? DEFAULT_SETTINGS.desktopLyrics.fontSize) * 0.56))
+              ),
+        translationFirst:
+          typeof loaded?.desktopLyrics?.translationFirst === 'boolean'
+            ? loaded.desktopLyrics.translationFirst
+            : DEFAULT_SETTINGS.desktopLyrics.translationFirst,
         showBackground:
           typeof loaded?.desktopLyrics?.showBackground === 'boolean'
             ? loaded.desktopLyrics.showBackground

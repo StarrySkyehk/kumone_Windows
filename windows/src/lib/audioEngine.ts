@@ -20,6 +20,20 @@ export const EQ_PRESETS: Record<string, { label: string; labelEn: string; gains:
   lateNight: { label: '深夜', labelEn: 'Late Night', gains: [2, 3, 1, -1, -2, 0, 1, 2, -1, -2], preamp: -1 },
 };
 
+const VOLUME_CURVE_EXPONENT = 2.5;
+
+/**
+ * Maps a linear UI volume slider value (0..1) to a perceptual audio gain (0..1).
+ * Human hearing is logarithmic, so a power curve spreads comfortable listening
+ * volumes evenly across the slider instead of cramping them near 0-15%.
+ */
+export function sliderToGain(slider: number): number {
+  const clamped = Math.max(0, Math.min(1, slider));
+  if (clamped === 0) return 0;
+  if (clamped === 1) return 1;
+  return Math.pow(clamped, VOLUME_CURVE_EXPONENT);
+}
+
 class AudioEngine {
   private audio: HTMLAudioElement;
   private ctx: AudioContext | null = null;
@@ -124,7 +138,7 @@ class AudioEngine {
   }
 
   setVolume(vol: number) {
-    this.audio.volume = Math.max(0, Math.min(1, vol));
+    this.audio.volume = sliderToGain(vol);
   }
 
   seek(time: number) {

@@ -236,7 +236,9 @@ export interface DesktopLyricsSettings {
   visible: boolean;
   locked: boolean;
   fontSize: number;
+  subFontSize: number;
   showTranslation: boolean;
+  translationFirst: boolean;
   twoLine: boolean;
   opacity: number;
   color: string;

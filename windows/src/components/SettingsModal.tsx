@@ -226,6 +226,12 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => s.updateDesktopLyrics({ twoLine: v })}
               />
             </Row>
+            <Row label="桌面歌词翻译显示在第一行">
+              <Toggle
+                checked={s.desktopLyrics.translationFirst}
+                onChange={(v) => s.updateDesktopLyrics({ translationFirst: v })}
+              />
+            </Row>
             <Row label="桌面歌词卡拉 OK 逐字高亮">
               <Toggle
                 checked={s.desktopLyrics.karaoke}
@@ -277,13 +283,24 @@ export const SettingsModal: React.FC = () => {
                 <span>一键置中屏幕底部</span>
               </button>
             </Row>
-            <Row label={`桌面歌词字号 (${s.desktopLyrics.fontSize}px)`}>
+            <Row label={`桌面歌词主行字号 (${s.desktopLyrics.fontSize}px)`}>
               <input
                 type="range"
                 min={18}
                 max={48}
                 value={s.desktopLyrics.fontSize}
                 onChange={(e) => s.updateDesktopLyrics({ fontSize: Number(e.target.value) })}
+                className="km-range w-32"
+                style={{ background: 'var(--km-border-strong)', height: '4px', borderRadius: '999px' }}
+              />
+            </Row>
+            <Row label={`桌面歌词副行字号（翻译/下一句） (${s.desktopLyrics.subFontSize}px)`}>
+              <input
+                type="range"
+                min={10}
+                max={36}
+                value={s.desktopLyrics.subFontSize}
+                onChange={(e) => s.updateDesktopLyrics({ subFontSize: Number(e.target.value) })}
                 className="km-range w-32"
                 style={{ background: 'var(--km-border-strong)', height: '4px', borderRadius: '999px' }}
               />
@@ -356,7 +373,7 @@ export const SettingsModal: React.FC = () => {
 
           {/* About */}
           <Section title={t.aboutSection}>
-            <Row label="Kumone Windows (雲の音) v0.4.2.5">
+            <Row label="Kumone Windows (雲の音) v0.4.2.6">
               <button
                 onClick={() => void handleCheckUpdate()}
                 disabled={checkingUpdate}
