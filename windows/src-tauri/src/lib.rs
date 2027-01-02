@@ -5,6 +5,7 @@ use kumone_core::{
     api,
     audio_probe::{self, ProbeResult},
     custom_sources::{self, CustomHttpRequest, CustomHttpResponse, CustomSourceRecord, LookupSongMatch},
+    downloader::{self, DownloadResult},
     storage,
     unblock::{self, ResolvedAudioSource, UnblockTrackQuery},
     updater::{self, UpdateCheckResult},
@@ -228,6 +229,41 @@ fn proxy_audio_url(app: AppHandle, url: String) -> Result<String, String> {
         .try_state::<audio_proxy::AudioProxyState>()
         .ok_or_else(|| "本地音频代理未启动".to_string())?;
     proxy.wrap_url(&url)
+}
+
+#[tauri::command]
+fn get_download_dir(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(downloader::default_download_dir(&state.core.app_dir)
+        .to_string_lossy()
+        .to_string())
+}
+
+#[tauri::command]
+fn open_download_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    subfolder: Option<String>,
+) -> Result<String, String> {
+    let base = downloader::default_download_dir(&state.core.app_dir);
+    let target = downloader::resolve_target_dir(&base, subfolder.as_deref());
+    std::fs::create_dir_all(&target).map_err(|e| format!("无法创建下载目录: {e}"))?;
+    let path_str = target.to_string_lossy().to_string();
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(&path_str, None::<&str>)
+        .map_err(|e| format!("无法打开目录: {e}"))?;
+    Ok(path_str)
+}
+
+#[tauri::command]
+async fn download_audio_file(
+    state: State<'_, AppState>,
+    url: String,
+    file_stem: String,
+    subfolder: Option<String>,
+) -> Result<DownloadResult, String> {
+    let base = downloader::default_download_dir(&state.core.app_dir);
+    downloader::download_audio_file(&url, &base, subfolder.as_deref(), &file_stem).await
 }
 
 // ---------------------------------------------------------------------------
@@ -661,6 +697,9 @@ pub fn run() {
             resolve_unblock,
             probe_audio_url,
             proxy_audio_url,
+            get_download_dir,
+            open_download_dir,
+            download_audio_file,
             custom_sources_list,
             custom_source_get_script,
             custom_source_import_text,

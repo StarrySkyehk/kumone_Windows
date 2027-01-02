@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   CheckCircle2,
   Download,
+  FolderOpen,
   LogOut,
   RefreshCw,
   Trash2,
@@ -13,6 +14,7 @@ import { backend, isTauri, StorageInfo, UpdateCheckResult } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { getStrings } from '../lib/i18n';
 import { useAppStore } from '../stores/appStore';
+import { useDownloadStore } from '../stores/downloadStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { AppearanceMode, AudioQuality } from '../types/music';
 import { CustomSourcesSection } from './CustomSourcesSection';
@@ -20,6 +22,7 @@ import { CustomSourcesSection } from './CustomSourcesSection';
 export const SettingsModal: React.FC = () => {
   const { settingsOpen, setSettingsOpen, profile, setLoginOpen, logout, setUpstreamConfigured, toast } =
     useAppStore();
+  const { downloadDir, refreshDownloadDir, openDownloadFolder } = useDownloadStore();
   const s = useSettingsStore();
   const t = getStrings(s.locale);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
@@ -29,6 +32,7 @@ export const SettingsModal: React.FC = () => {
   useEffect(() => {
     if (!settingsOpen || !isTauri()) return;
     backend.storageInfo().then(setStorage).catch(() => {});
+    void refreshDownloadDir();
   }, [settingsOpen]);
 
   if (!settingsOpen) return null;
@@ -360,6 +364,15 @@ export const SettingsModal: React.FC = () => {
 
           {/* Storage */}
           <Section title={t.storageSection}>
+            <Row label={`下载目录：${downloadDir ?? '默认音乐目录/Kumone'}`}>
+              <button
+                onClick={() => void openDownloadFolder(null)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--km-card-active)] hover:opacity-85 text-[12px] font-medium cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>打开下载目录</span>
+              </button>
+            </Row>
             <Row label={`应用数据目录占用：${storage ? formatBytes(storage.total_bytes) : '—'}`}>
               <button
                 onClick={() => void handleClearCache()}
@@ -373,7 +386,7 @@ export const SettingsModal: React.FC = () => {
 
           {/* About */}
           <Section title={t.aboutSection}>
-            <Row label="Kumone Windows (雲の音) v0.4.2.6">
+            <Row label="Kumone Windows (雲の音) v0.4.2.7">
               <button
                 onClick={() => void handleCheckUpdate()}
                 disabled={checkingUpdate}

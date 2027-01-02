@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Download,
   Heart,
   ListEnd,
   ListPlus,
@@ -13,6 +14,7 @@ import {
 import { formatDurationMS } from '../lib/format';
 import { isTrackGrey, Track, TrackPrivilege } from '../types/music';
 import { useAppStore } from '../stores/appStore';
+import { useDownloadStore } from '../stores/downloadStore';
 import { usePlayerStore } from '../stores/playerStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { getStrings } from '../lib/i18n';
@@ -43,6 +45,7 @@ export const TrackList: React.FC<TrackListProps> = ({
   const { likedIds, toggleLike, navigate, setCommentsTrack, setAddToPlaylistTrack, toast } =
     useAppStore();
   const { currentTrack, isPlaying, playTrack, insertNext, addToQueue } = usePlayerStore();
+  const { activeTrackIds, downloadTrack } = useDownloadStore();
   const { locale, unblockEnabled } = useSettingsStore();
   const t = getStrings(locale);
   const [menuTrack, setMenuTrack] = useState<{ track: Track; x: number; y: number } | null>(null);
@@ -61,6 +64,7 @@ export const TrackList: React.FC<TrackListProps> = ({
         {tracks.map((track, idx) => {
           const isCurrent = currentTrack?.id === track.id;
           const liked = likedIds.has(track.id);
+          const downloading = Boolean(activeTrackIds[track.id]);
           const grey = isTrackGrey(track, privileges?.[track.id]);
           const trail = trailingLabel?.(track, idx);
 
@@ -178,6 +182,25 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
+                    void downloadTrack(track);
+                  }}
+                  disabled={downloading}
+                  className={`p-1.5 rounded-full transition-opacity cursor-pointer ${
+                    downloading
+                      ? 'text-[var(--km-accent)] opacity-100 cursor-wait'
+                      : 'text-[var(--km-text-secondary)] opacity-0 group-hover:opacity-100 hover:text-[var(--km-text)]'
+                  }`}
+                  title={locale === 'en' ? 'Download track' : '下载单曲'}
+                >
+                  {downloading ? (
+                    <div className="w-3.5 h-3.5 border-2 border-[var(--km-accent)]/30 border-t-[var(--km-accent)] rounded-full animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
                     void toggleLike(track.id);
                   }}
                   className={`p-1.5 rounded-full transition-opacity cursor-pointer ${
@@ -233,6 +256,14 @@ export const TrackList: React.FC<TrackListProps> = ({
               label={t.addToQueue}
               onClick={() => {
                 addToQueue(menuTrack.track);
+                setMenuTrack(null);
+              }}
+            />
+            <MenuItem
+              icon={<Download className="w-3.5 h-3.5" />}
+              label={locale === 'en' ? 'Download' : '下载单曲'}
+              onClick={() => {
+                void downloadTrack(menuTrack.track);
                 setMenuTrack(null);
               }}
             />

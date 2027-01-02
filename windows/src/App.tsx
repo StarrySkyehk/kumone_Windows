@@ -15,6 +15,7 @@ import { EqualizerPanel } from './components/EqualizerPanel';
 import { AddToPlaylistModal } from './components/AddToPlaylistModal';
 import { LoginModal } from './components/LoginModal';
 import { SettingsModal } from './components/SettingsModal';
+import { DownloadBar } from './components/DownloadBar';
 import { UpstreamGate } from './components/UpstreamGate';
 import { ToastStack } from './components/ModalsAndToast';
 
@@ -201,6 +202,7 @@ export const App: React.FC = () => {
       <AddToPlaylistModal />
       <LoginModal />
       <SettingsModal />
+      <DownloadBar />
       <ToastStack />
     </div>
   );

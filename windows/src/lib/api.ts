@@ -49,6 +49,14 @@ export interface AudioProbeResult {
   latencyMs: number;
 }
 
+export interface DownloadAudioResult {
+  path: string;
+  fileName: string;
+  folderPath: string;
+  bytes: number;
+  skipped: boolean;
+}
+
 export interface ResolvedAudioSource {
   id: string;
   display_name: string;
@@ -98,6 +106,15 @@ export const backend = {
   probeAudioUrl: (url: string, timeoutMs?: number) =>
     safeInvoke<AudioProbeResult>('probe_audio_url', { url, timeoutMs: timeoutMs ?? null }),
   proxyAudioUrl: (url: string) => safeInvoke<string>('proxy_audio_url', { url }),
+  getDownloadDir: () => safeInvoke<string>('get_download_dir'),
+  openDownloadDir: (subfolder?: string | null) =>
+    safeInvoke<string>('open_download_dir', { subfolder: subfolder ?? null }),
+  downloadAudioFile: (args: { url: string; fileStem: string; subfolder?: string | null }) =>
+    safeInvoke<DownloadAudioResult>('download_audio_file', {
+      url: args.url,
+      fileStem: args.fileStem,
+      subfolder: args.subfolder ?? null,
+    }),
   customSourcesList: () => safeInvoke<any[]>('custom_sources_list'),
   customSourceGetScript: (id: string) => safeInvoke<string>('custom_source_get_script', { id }),
   customSourceImportText: (script: string, originUrl?: string | null, fallbackName?: string | null) =>

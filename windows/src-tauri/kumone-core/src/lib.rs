@@ -3,6 +3,7 @@ pub mod audio_probe;
 pub mod client;
 pub mod crypto;
 pub mod custom_sources;
+pub mod downloader;
 pub mod storage;
 pub mod unblock;
 pub mod updater;

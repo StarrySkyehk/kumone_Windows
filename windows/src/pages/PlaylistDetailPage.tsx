@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Heart, Play, Search, Trash2 } from 'lucide-react';
+import { Download, Heart, Play, Search, Trash2 } from 'lucide-react';
 import { backend, isTauri, musicApi } from '../lib/api';
 import { formatDate, formatPlayCount } from '../lib/format';
 import { getStrings } from '../lib/i18n';
 import { useAppStore } from '../stores/appStore';
+import { useDownloadStore } from '../stores/downloadStore';
 import { usePlayerStore } from '../stores/playerStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { normalizeTrack, PlaylistDetail, Track, TrackPrivilege } from '../types/music';
@@ -13,6 +14,7 @@ import { TrackList } from '../components/TrackList';
 export const PlaylistDetailPage: React.FC<{ id: number }> = ({ id }) => {
   const { profile, setLoginOpen, refreshLibrary, goBack, toast } = useAppStore();
   const { playTrack } = usePlayerStore();
+  const { batch, downloadPlaylist } = useDownloadStore();
   const locale = useSettingsStore((s) => s.locale);
   const t = getStrings(locale);
 
@@ -161,6 +163,14 @@ export const PlaylistDetailPage: React.FC<{ id: number }> = ({ id }) => {
             >
               <Play className="w-3.5 h-3.5 fill-white" />
               <span>{t.playAll}</span>
+            </button>
+            <button
+              disabled={tracks.length === 0 || batch.running}
+              onClick={() => void downloadPlaylist(detail.name, tracks)}
+              className="px-4 h-9 rounded-full text-[13px] font-semibold flex items-center gap-1.5 border bg-[var(--km-card-hover)] text-[var(--km-text)] border-[var(--km-border-strong)] hover:bg-[var(--km-card-active)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'Download All' : '下载歌单'}</span>
             </button>
             {!isOwner && (
               <button
