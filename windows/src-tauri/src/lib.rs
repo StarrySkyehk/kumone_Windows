@@ -232,10 +232,21 @@ fn proxy_audio_url(app: AppHandle, url: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn get_download_dir(state: State<'_, AppState>) -> Result<String, String> {
-    Ok(downloader::default_download_dir(&state.core.app_dir)
+fn get_download_dir(state: State<'_, AppState>, custom_dir: Option<String>) -> Result<String, String> {
+    Ok(downloader::resolve_base_dir(&state.core.app_dir, custom_dir.as_deref())
         .to_string_lossy()
         .to_string())
+}
+
+#[tauri::command]
+fn validate_download_dir(path: String) -> Result<String, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("路径不能为空".to_string());
+    }
+    let dir = std::path::PathBuf::from(trimmed);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建或访问该目录: {e}"))?;
+    Ok(dir.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -243,8 +254,9 @@ fn open_download_dir(
     app: AppHandle,
     state: State<'_, AppState>,
     subfolder: Option<String>,
+    custom_dir: Option<String>,
 ) -> Result<String, String> {
-    let base = downloader::default_download_dir(&state.core.app_dir);
+    let base = downloader::resolve_base_dir(&state.core.app_dir, custom_dir.as_deref());
     let target = downloader::resolve_target_dir(&base, subfolder.as_deref());
     std::fs::create_dir_all(&target).map_err(|e| format!("无法创建下载目录: {e}"))?;
     let path_str = target.to_string_lossy().to_string();
@@ -256,13 +268,99 @@ fn open_download_dir(
 }
 
 #[tauri::command]
+fn reveal_downloaded_file(app: AppHandle, path: String) -> Result<bool, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let file_path = std::path::PathBuf::from(trimmed);
+    if !file_path.exists() {
+        return Ok(false);
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let sanitized = trimmed.replace('"', "");
+        if std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{sanitized}\""))
+            .spawn()
+            .is_ok()
+        {
+            return Ok(true);
+        }
+    }
+
+    let open_target = file_path
+        .parent()
+        .unwrap_or(&file_path)
+        .to_string_lossy()
+        .to_string();
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(&open_target, None::<&str>)
+        .map_err(|e| format!("无法打开文件位置: {e}"))?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn pick_download_dir(initial_dir: Option<String>) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        let init = initial_dir.unwrap_or_default();
+        return tokio::task::spawn_blocking(move || {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+$dlg.Description = '选择 Kumone 音乐下载目录'
+$dlg.ShowNewFolderButton = $true
+if ($env:KUMONE_INIT_DIR -and (Test-Path -LiteralPath $env:KUMONE_INIT_DIR)) {
+    $dlg.SelectedPath = $env:KUMONE_INIT_DIR
+}
+$result = $dlg.ShowDialog()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) {
+    Write-Output $dlg.SelectedPath
+}
+"#;
+            let output = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+                .env("KUMONE_INIT_DIR", init)
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("无法打开文件夹选择器: {e}"))?;
+            if !output.status.success() {
+                return Err("打开文件夹选择器失败".to_string());
+            }
+            let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if selected.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(selected))
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = initial_dir;
+        Err("文件夹选择器仅在 Windows 桌面端可用".to_string())
+    }
+}
+
+#[tauri::command]
 async fn download_audio_file(
     state: State<'_, AppState>,
     url: String,
     file_stem: String,
     subfolder: Option<String>,
+    custom_dir: Option<String>,
 ) -> Result<DownloadResult, String> {
-    let base = downloader::default_download_dir(&state.core.app_dir);
+    let base = downloader::resolve_base_dir(&state.core.app_dir, custom_dir.as_deref());
     downloader::download_audio_file(&url, &base, subfolder.as_deref(), &file_stem).await
 }
 
@@ -348,7 +446,7 @@ fn build_share_url(state: State<'_, AppState>, kind: String, id: i64) -> Option<
 #[tauri::command]
 fn load_json_store(state: State<'_, AppState>, name: String) -> Option<Value> {
     let safe = match name.as_str() {
-        "settings" | "session" | "lyrics_window" => name,
+        "settings" | "session" | "lyrics_window" | "downloads" => name,
         _ => return None,
     };
     storage::load_json(&state.core.app_dir.join(format!("{safe}.json")))
@@ -361,7 +459,7 @@ fn save_json_store(
     value: Value,
 ) -> Result<(), String> {
     let safe = match name.as_str() {
-        "settings" | "session" | "lyrics_window" => name,
+        "settings" | "session" | "lyrics_window" | "downloads" => name,
         _ => return Err("invalid store name".to_string()),
     };
     storage::save_json(&state.core.app_dir.join(format!("{safe}.json")), &value)
@@ -698,7 +796,10 @@ pub fn run() {
             probe_audio_url,
             proxy_audio_url,
             get_download_dir,
+            validate_download_dir,
+            pick_download_dir,
             open_download_dir,
+            reveal_downloaded_file,
             download_audio_file,
             custom_sources_list,
             custom_source_get_script,

@@ -5,6 +5,7 @@ import { currentRoute, useAppStore } from './stores/appStore';
 import { usePlayerStore } from './stores/playerStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { useCustomSourceStore } from './stores/customSourceStore';
+import { useDownloadStore } from './stores/downloadStore';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { PlayerBar } from './components/PlayerBar';
@@ -40,12 +41,14 @@ export const App: React.FC = () => {
   const hydrateSettings = useSettingsStore((s) => s.hydrate);
   const desktopLyrics = useSettingsStore((s) => s.desktopLyrics);
   const hydrateCustomSources = useCustomSourceStore((s) => s.hydrate);
+  const hydrateDownloads = useDownloadStore((s) => s.hydrate);
   const initPlayer = usePlayerStore((s) => s.init);
 
   useEffect(() => {
     void (async () => {
       await hydrateSettings();
       await hydrateCustomSources();
+      await hydrateDownloads();
       await initPlayer();
       await app.bootstrap();
     })();

@@ -31,6 +31,14 @@ pub fn default_download_dir(app_dir: &Path) -> PathBuf {
     app_dir.join("downloads")
 }
 
+/// Uses the user-configured download directory when provided, falling back to `default_download_dir`.
+pub fn resolve_base_dir(app_dir: &Path, custom_dir: Option<&str>) -> PathBuf {
+    match custom_dir.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => default_download_dir(app_dir),
+    }
+}
+
 /// Sanitizes a file or folder name for Windows/NTFS safety.
 pub fn sanitize_filename(raw: &str) -> String {
     let replaced: String = raw

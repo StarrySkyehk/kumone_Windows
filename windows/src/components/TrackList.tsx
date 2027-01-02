@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Download,
+  FolderOpen,
   Heart,
   ListEnd,
   ListPlus,
@@ -45,7 +46,8 @@ export const TrackList: React.FC<TrackListProps> = ({
   const { likedIds, toggleLike, navigate, setCommentsTrack, setAddToPlaylistTrack, toast } =
     useAppStore();
   const { currentTrack, isPlaying, playTrack, insertNext, addToQueue } = usePlayerStore();
-  const { activeTrackIds, downloadTrack } = useDownloadStore();
+  const { activeTrackIds, downloadedTracks, downloadTrack, revealDownloadedTrack } =
+    useDownloadStore();
   const { locale, unblockEnabled } = useSettingsStore();
   const t = getStrings(locale);
   const [menuTrack, setMenuTrack] = useState<{ track: Track; x: number; y: number } | null>(null);
@@ -65,6 +67,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           const isCurrent = currentTrack?.id === track.id;
           const liked = likedIds.has(track.id);
           const downloading = Boolean(activeTrackIds[track.id]);
+          const downloaded = Boolean(downloadedTracks[track.id]);
           const grey = isTrackGrey(track, privileges?.[track.id]);
           const trail = trailingLabel?.(track, idx);
 
@@ -182,18 +185,34 @@ export const TrackList: React.FC<TrackListProps> = ({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    void downloadTrack(track);
+                    if (downloaded) {
+                      void revealDownloadedTrack(track.id);
+                    } else {
+                      void downloadTrack(track);
+                    }
                   }}
                   disabled={downloading}
                   className={`p-1.5 rounded-full transition-opacity cursor-pointer ${
                     downloading
                       ? 'text-[var(--km-accent)] opacity-100 cursor-wait'
-                      : 'text-[var(--km-text-secondary)] opacity-0 group-hover:opacity-100 hover:text-[var(--km-text)]'
+                      : downloaded
+                        ? 'text-emerald-600 dark:text-emerald-400 opacity-100 hover:bg-emerald-500/12'
+                        : 'text-[var(--km-text-secondary)] opacity-0 group-hover:opacity-100 hover:text-[var(--km-text)]'
                   }`}
-                  title={locale === 'en' ? 'Download track' : '下载单曲'}
+                  title={
+                    downloaded
+                      ? locale === 'en'
+                        ? 'Show downloaded file'
+                        : '已下载，点击打开所在位置'
+                      : locale === 'en'
+                        ? 'Download track'
+                        : '下载单曲'
+                  }
                 >
                   {downloading ? (
                     <div className="w-3.5 h-3.5 border-2 border-[var(--km-accent)]/30 border-t-[var(--km-accent)] rounded-full animate-spin" />
+                  ) : downloaded ? (
+                    <FolderOpen className="w-3.5 h-3.5" />
                   ) : (
                     <Download className="w-3.5 h-3.5" />
                   )}
@@ -259,14 +278,25 @@ export const TrackList: React.FC<TrackListProps> = ({
                 setMenuTrack(null);
               }}
             />
-            <MenuItem
-              icon={<Download className="w-3.5 h-3.5" />}
-              label={locale === 'en' ? 'Download' : '下载单曲'}
-              onClick={() => {
-                void downloadTrack(menuTrack.track);
-                setMenuTrack(null);
-              }}
-            />
+            {downloadedTracks[menuTrack.track.id] ? (
+              <MenuItem
+                icon={<FolderOpen className="w-3.5 h-3.5 text-emerald-500" />}
+                label={locale === 'en' ? 'Show in Folder' : '打开文件位置'}
+                onClick={() => {
+                  void revealDownloadedTrack(menuTrack.track.id);
+                  setMenuTrack(null);
+                }}
+              />
+            ) : (
+              <MenuItem
+                icon={<Download className="w-3.5 h-3.5" />}
+                label={locale === 'en' ? 'Download' : '下载单曲'}
+                onClick={() => {
+                  void downloadTrack(menuTrack.track);
+                  setMenuTrack(null);
+                }}
+              />
+            )}
             <div className="my-1 border-t border-[var(--km-border)]" />
             <MenuItem
               icon={<Plus className="w-3.5 h-3.5" />}

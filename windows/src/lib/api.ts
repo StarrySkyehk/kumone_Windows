@@ -106,14 +106,30 @@ export const backend = {
   probeAudioUrl: (url: string, timeoutMs?: number) =>
     safeInvoke<AudioProbeResult>('probe_audio_url', { url, timeoutMs: timeoutMs ?? null }),
   proxyAudioUrl: (url: string) => safeInvoke<string>('proxy_audio_url', { url }),
-  getDownloadDir: () => safeInvoke<string>('get_download_dir'),
-  openDownloadDir: (subfolder?: string | null) =>
-    safeInvoke<string>('open_download_dir', { subfolder: subfolder ?? null }),
-  downloadAudioFile: (args: { url: string; fileStem: string; subfolder?: string | null }) =>
+  getDownloadDir: (customDir?: string | null) =>
+    safeInvoke<string>('get_download_dir', { customDir: customDir ?? null }),
+  validateDownloadDir: (path: string) =>
+    safeInvoke<string>('validate_download_dir', { path }),
+  pickDownloadDir: (initialDir?: string | null) =>
+    safeInvoke<string | null>('pick_download_dir', { initialDir: initialDir ?? null }),
+  openDownloadDir: (subfolder?: string | null, customDir?: string | null) =>
+    safeInvoke<string>('open_download_dir', {
+      subfolder: subfolder ?? null,
+      customDir: customDir ?? null,
+    }),
+  revealDownloadedFile: (path: string) =>
+    safeInvoke<boolean>('reveal_downloaded_file', { path }),
+  downloadAudioFile: (args: {
+    url: string;
+    fileStem: string;
+    subfolder?: string | null;
+    customDir?: string | null;
+  }) =>
     safeInvoke<DownloadAudioResult>('download_audio_file', {
       url: args.url,
       fileStem: args.fileStem,
       subfolder: args.subfolder ?? null,
+      customDir: args.customDir ?? null,
     }),
   customSourcesList: () => safeInvoke<any[]>('custom_sources_list'),
   customSourceGetScript: (id: string) => safeInvoke<string>('custom_source_get_script', { id }),
@@ -148,9 +164,9 @@ export const backend = {
     safeInvoke<string | null>('build_share_url', { kind, id }),
 
   // Local storage
-  loadStore: <T = any>(name: 'settings' | 'session' | 'lyrics_window') =>
+  loadStore: <T = any>(name: 'settings' | 'session' | 'lyrics_window' | 'downloads') =>
     safeInvoke<T | null>('load_json_store', { name }),
-  saveStore: (name: 'settings' | 'session' | 'lyrics_window', value: any) =>
+  saveStore: (name: 'settings' | 'session' | 'lyrics_window' | 'downloads', value: any) =>
     safeInvoke<void>('save_json_store', { name, value }),
   storageInfo: () => safeInvoke<StorageInfo>('get_storage_info'),
   clearCache: () => safeInvoke<number>('clear_app_cache'),

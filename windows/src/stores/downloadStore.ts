@@ -3,10 +3,20 @@ import { backend, isTauri } from '../lib/api';
 import { resolveDownloadableUrl } from '../lib/audioResolver';
 import { Track } from '../types/music';
 import { useAppStore } from './appStore';
+import { useSettingsStore } from './settingsStore';
 
 function buildFileStem(track: Track): string {
   const artist = track.artists.map((a) => a.name).filter(Boolean).join(' & ');
   return artist ? `${artist} - ${track.name}` : track.name;
+}
+
+function persistDownloadedTracks(map: Record<number, string>) {
+  try {
+    localStorage.setItem('kumone.downloads', JSON.stringify(map));
+  } catch {}
+  if (isTauri()) {
+    void backend.saveStore('downloads', map).catch(() => {});
+  }
 }
 
 export interface BatchDownloadState {
@@ -40,9 +50,12 @@ const IDLE_BATCH: BatchDownloadState = {
 interface DownloadStore {
   downloadDir: string | null;
   activeTrackIds: Record<number, true>;
+  downloadedTracks: Record<number, string>;
   batch: BatchDownloadState;
+  hydrate: () => Promise<void>;
   refreshDownloadDir: () => Promise<string | null>;
   openDownloadFolder: (subfolder?: string | null) => Promise<void>;
+  revealDownloadedTrack: (trackId: number) => Promise<void>;
   downloadTrack: (track: Track, opts?: { subfolder?: string; quiet?: boolean }) => Promise<'ok' | 'skipped' | 'failed'>;
   downloadPlaylist: (playlistName: string, tracks: Track[]) => Promise<void>;
   cancelBatch: () => void;
@@ -54,12 +67,38 @@ let activeBatchAbort: AbortController | null = null;
 export const useDownloadStore = create<DownloadStore>((set, get) => ({
   downloadDir: null,
   activeTrackIds: {},
+  downloadedTracks: {},
   batch: IDLE_BATCH,
+
+  hydrate: async () => {
+    let loaded: Record<string, string> | null = null;
+    if (isTauri()) {
+      loaded = await backend.loadStore<Record<string, string>>('downloads').catch(() => null);
+    }
+    if (!loaded) {
+      try {
+        const raw = localStorage.getItem('kumone.downloads');
+        if (raw) loaded = JSON.parse(raw);
+      } catch {}
+    }
+    if (loaded && typeof loaded === 'object') {
+      const normalized: Record<number, string> = {};
+      for (const [k, v] of Object.entries(loaded)) {
+        const id = Number(k);
+        if (Number.isFinite(id) && typeof v === 'string' && v.trim()) {
+          normalized[id] = v;
+        }
+      }
+      set({ downloadedTracks: normalized });
+    }
+    await get().refreshDownloadDir();
+  },
 
   refreshDownloadDir: async () => {
     if (!isTauri()) return null;
     try {
-      const dir = await backend.getDownloadDir();
+      const custom = useSettingsStore.getState().customDownloadDir || null;
+      const dir = await backend.getDownloadDir(custom);
       set({ downloadDir: dir });
       return dir;
     } catch {
@@ -70,9 +109,31 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   openDownloadFolder: async (subfolder) => {
     if (!isTauri()) return;
     try {
-      await backend.openDownloadDir(subfolder ?? null);
+      const custom = useSettingsStore.getState().customDownloadDir || null;
+      await backend.openDownloadDir(subfolder ?? null, custom);
     } catch (e: any) {
       useAppStore.getState().toast(typeof e === 'string' ? e : e?.message || '无法打开下载目录', 'error');
+    }
+  },
+
+  revealDownloadedTrack: async (trackId) => {
+    const app = useAppStore.getState();
+    const path = get().downloadedTracks[trackId];
+    if (!path || !isTauri()) {
+      await get().openDownloadFolder(null);
+      return;
+    }
+    try {
+      const found = await backend.revealDownloadedFile(path);
+      if (!found) {
+        const next = { ...get().downloadedTracks };
+        delete next[trackId];
+        set({ downloadedTracks: next });
+        persistDownloadedTracks(next);
+        app.toast('本地文件已不存在，已重置下载状态，可重新下载', 'info');
+      }
+    } catch (e: any) {
+      app.toast(typeof e === 'string' ? e : e?.message || '无法打开文件位置', 'error');
     }
   },
 
@@ -97,14 +158,21 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         if (!opts?.quiet) app.toast(`下载失败（无可用音源）：${track.name}`, 'error');
         return 'failed';
       }
+      const custom = useSettingsStore.getState().customDownloadDir || null;
       const result = await backend.downloadAudioFile({
         url: resolved.url,
         fileStem: buildFileStem(track),
         subfolder: opts?.subfolder ?? null,
+        customDir: custom,
       });
-      if (!get().downloadDir && !opts?.subfolder) {
-        set({ downloadDir: result.folderPath });
-      }
+
+      const nextDownloaded = { ...get().downloadedTracks, [track.id]: result.path };
+      set((s) => ({
+        downloadedTracks: nextDownloaded,
+        downloadDir: !opts?.subfolder ? result.folderPath : s.downloadDir,
+      }));
+      persistDownloadedTracks(nextDownloaded);
+
       if (result.skipped) {
         if (!opts?.quiet) app.toast(`已存在，已跳过：${result.fileName}`, 'info');
         return 'skipped';
@@ -185,12 +253,17 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
             }));
             continue;
           }
+          const custom = useSettingsStore.getState().customDownloadDir || null;
           const result = await backend.downloadAudioFile({
             url: resolved.url,
             fileStem: buildFileStem(track),
             subfolder,
+            customDir: custom,
           });
+          const nextDownloaded = { ...get().downloadedTracks, [track.id]: result.path };
+          persistDownloadedTracks(nextDownloaded);
           set((s) => ({
+            downloadedTracks: nextDownloaded,
             batch: {
               ...s.batch,
               done: s.batch.done + 1,

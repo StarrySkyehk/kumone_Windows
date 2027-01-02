@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS: SettingsState = {
   closeToTray: true,
   scrobbleEnabled: true,
   autoCheckUpdates: true,
+  customDownloadDir: '',
   desktopLyrics: {
     visible: false,
     locked: false,
@@ -92,6 +93,7 @@ function persistSettings(state: SettingsState) {
     closeToTray: state.closeToTray,
     scrobbleEnabled: state.scrobbleEnabled,
     autoCheckUpdates: state.autoCheckUpdates,
+    customDownloadDir: state.customDownloadDir,
     desktopLyrics: state.desktopLyrics,
     eq: state.eq,
   };
@@ -121,6 +123,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const merged: SettingsState = {
       ...DEFAULT_SETTINGS,
       ...(loaded ?? {}),
+      customDownloadDir:
+        typeof loaded?.customDownloadDir === 'string'
+          ? loaded.customDownloadDir.trim()
+          : DEFAULT_SETTINGS.customDownloadDir,
       desktopLyrics: {
         ...DEFAULT_SETTINGS.desktopLyrics,
         ...(loaded?.desktopLyrics ?? {}),

@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  Download,
+  FolderOpen,
   Heart,
   ListMusic,
   MessageSquare,
@@ -17,6 +19,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
+import { useDownloadStore } from '../stores/downloadStore';
 import { usePlayerStore } from '../stores/playerStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { getStrings } from '../lib/i18n';
@@ -56,10 +59,14 @@ export const PlayerBar: React.FC = () => {
     toggleShuffle,
     cycleRepeat,
   } = usePlayerStore();
+  const { activeTrackIds, downloadedTracks, downloadTrack, revealDownloadedTrack } =
+    useDownloadStore();
   const { locale, desktopLyrics, updateDesktopLyrics } = useSettingsStore();
   const t = getStrings(locale);
 
   const liked = currentTrack ? likedIds.has(currentTrack.id) : false;
+  const isDownloadingCurrent = currentTrack ? Boolean(activeTrackIds[currentTrack.id]) : false;
+  const isDownloadedCurrent = currentTrack ? Boolean(downloadedTracks[currentTrack.id]) : false;
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const volPct = muted ? 0 : Math.round(volume * 100);
 
@@ -205,7 +212,7 @@ export const PlayerBar: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Reload, Comments, Desktop Lyrics, EQ, Lyrics Drawer, Queue, Volume */}
+        {/* Right: Reload, Download/Open Folder, Comments, Desktop Lyrics, EQ, Lyrics Drawer, Queue, Volume */}
         <div className="flex items-center gap-1 flex-shrink-0">
           <button
             onClick={() => void reloadCurrent()}
@@ -214,6 +221,39 @@ export const PlayerBar: React.FC = () => {
             title={locale === 'en' ? 'Reload current track' : '重载当前歌曲'}
           >
             <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            onClick={() => {
+              if (!currentTrack) return;
+              if (isDownloadedCurrent) {
+                void revealDownloadedTrack(currentTrack.id);
+              } else {
+                void downloadTrack(currentTrack);
+              }
+            }}
+            disabled={!currentTrack || isDownloadingCurrent}
+            className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+              isDownloadedCurrent
+                ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/12'
+                : 'text-[var(--km-text-secondary)] hover:bg-[var(--km-card-hover)] hover:text-[var(--km-text)]'
+            }`}
+            title={
+              isDownloadedCurrent
+                ? locale === 'en'
+                  ? 'Show downloaded file'
+                  : '已下载，点击打开所在位置'
+                : locale === 'en'
+                  ? 'Download current track'
+                  : '下载当前歌曲'
+            }
+          >
+            {isDownloadingCurrent ? (
+              <div className="w-4 h-4 border-2 border-[var(--km-accent)]/30 border-t-[var(--km-accent)] rounded-full animate-spin" />
+            ) : isDownloadedCurrent ? (
+              <FolderOpen className="w-4 h-4" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
           </button>
           <button
             onClick={() => currentTrack && setCommentsTrack(currentTrack)}

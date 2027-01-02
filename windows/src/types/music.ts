@@ -266,6 +266,7 @@ export interface SettingsState {
   closeToTray: boolean;
   scrobbleEnabled: boolean;
   autoCheckUpdates: boolean;
+  customDownloadDir: string;
   desktopLyrics: DesktopLyricsSettings;
   eq: EqSettings;
 }

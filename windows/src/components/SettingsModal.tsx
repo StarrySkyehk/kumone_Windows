@@ -28,14 +28,61 @@ export const SettingsModal: React.FC = () => {
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [updateRes, setUpdateRes] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [dirDraft, setDirDraft] = useState('');
+  const [pickingDir, setPickingDir] = useState(false);
 
   useEffect(() => {
     if (!settingsOpen || !isTauri()) return;
     backend.storageInfo().then(setStorage).catch(() => {});
-    void refreshDownloadDir();
-  }, [settingsOpen]);
+    void refreshDownloadDir().then((dir) => {
+      setDirDraft(s.customDownloadDir || dir || '');
+    });
+  }, [settingsOpen, s.customDownloadDir]);
 
   if (!settingsOpen) return null;
+
+  const handlePickDownloadDir = async () => {
+    if (!isTauri()) return;
+    setPickingDir(true);
+    try {
+      const selected = await backend.pickDownloadDir(s.customDownloadDir || downloadDir || null);
+      if (selected) {
+        const validated = await backend.validateDownloadDir(selected);
+        s.update({ customDownloadDir: validated });
+        setDirDraft(validated);
+        await refreshDownloadDir();
+        toast('已更新下载目录', 'success');
+      }
+    } catch (e: any) {
+      toast(typeof e === 'string' ? e : e?.message || '选择目录失败', 'error');
+    } finally {
+      setPickingDir(false);
+    }
+  };
+
+  const handleSaveDownloadDir = async () => {
+    const trimmed = dirDraft.trim();
+    if (!trimmed) {
+      await handleResetDownloadDir();
+      return;
+    }
+    try {
+      const validated = await backend.validateDownloadDir(trimmed);
+      s.update({ customDownloadDir: validated });
+      setDirDraft(validated);
+      await refreshDownloadDir();
+      toast('已保存下载目录', 'success');
+    } catch (e: any) {
+      toast(typeof e === 'string' ? e : e?.message || '无法使用该目录', 'error');
+    }
+  };
+
+  const handleResetDownloadDir = async () => {
+    s.update({ customDownloadDir: '' });
+    const def = await refreshDownloadDir();
+    setDirDraft(def || '');
+    toast('已恢复默认下载目录', 'info');
+  };
 
   const handleClearCache = async () => {
     if (!isTauri()) return;
@@ -364,15 +411,55 @@ export const SettingsModal: React.FC = () => {
 
           {/* Storage */}
           <Section title={t.storageSection}>
-            <Row label={`下载目录：${downloadDir ?? '默认音乐目录/Kumone'}`}>
-              <button
-                onClick={() => void openDownloadFolder(null)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--km-card-active)] hover:opacity-85 text-[12px] font-medium cursor-pointer"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                <span>打开下载目录</span>
-              </button>
-            </Row>
+            <div className="p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] text-[var(--km-text)]">音乐下载目录</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => void handlePickDownloadDir()}
+                    disabled={pickingDir}
+                    className="px-2.5 py-1 rounded-full bg-[var(--km-card-active)] hover:opacity-85 disabled:opacity-50 text-[11.5px] font-medium cursor-pointer"
+                  >
+                    {pickingDir ? '选择中…' : '选择文件夹'}
+                  </button>
+                  {s.customDownloadDir && (
+                    <button
+                      onClick={() => void handleResetDownloadDir()}
+                      className="px-2.5 py-1 rounded-full bg-[var(--km-card-hover)] hover:bg-[var(--km-card-active)] text-[11.5px] text-[var(--km-text-secondary)] cursor-pointer"
+                    >
+                      恢复默认
+                    </button>
+                  )}
+                  <button
+                    onClick={() => void openDownloadFolder(null)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--km-card-active)] hover:opacity-85 text-[11.5px] font-medium cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    <span>打开</span>
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  value={dirDraft}
+                  onChange={(e) => setDirDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleSaveDownloadDir();
+                  }}
+                  placeholder={downloadDir ?? '例如 D:\\Music\\Kumone'}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--km-card-hover)] border border-[var(--km-border-strong)] text-[12px] text-[var(--km-text)] outline-none focus:border-[var(--km-accent)]"
+                />
+                <button
+                  onClick={() => void handleSaveDownloadDir()}
+                  className="px-3 py-1.5 rounded-lg accent-capsule text-[12px] font-semibold cursor-pointer flex-shrink-0"
+                >
+                  保存
+                </button>
+              </div>
+              <div className="text-[11px] text-[var(--km-text-tertiary)] truncate">
+                当前生效：{downloadDir ?? '默认音乐目录/Kumone'}
+              </div>
+            </div>
             <Row label={`应用数据目录占用：${storage ? formatBytes(storage.total_bytes) : '—'}`}>
               <button
                 onClick={() => void handleClearCache()}
