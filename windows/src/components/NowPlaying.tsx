@@ -62,6 +62,7 @@ export const NowPlaying: React.FC = () => {
   const [rightTab, setRightTab] = useState<'lyrics' | 'comments'>('lyrics');
   const [sleepOpen, setSleepOpen] = useState(false);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  const lyricsScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!currentTrack?.album?.picUrl) {
@@ -72,9 +73,14 @@ export const NowPlaying: React.FC = () => {
   }, [currentTrack?.album?.picUrl, setCoverColors]);
 
   useEffect(() => {
-    if (nowPlayingOpen && rightTab === 'lyrics' && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    const container = lyricsScrollRef.current;
+    const target = activeLineRef.current;
+    if (!nowPlayingOpen || rightTab !== 'lyrics' || !container || !target) return;
+    const cRect = container.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    const nextTop =
+      container.scrollTop + (tRect.top - cRect.top) - (container.clientHeight - tRect.height) / 2;
+    container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
   }, [activeLyricIdx, nowPlayingOpen, rightTab]);
 
   useEffect(() => {
@@ -93,7 +99,7 @@ export const NowPlaying: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-40 text-white flex flex-col overflow-hidden animate-slide-up"
+      className="fixed inset-0 z-40 text-white flex flex-col overflow-clip animate-slide-up"
       style={{
         background: `linear-gradient(155deg, ${coverColors[0]} 0%, ${coverColors[1]} 68%, #0E0E12 100%)`,
       }}
@@ -343,7 +349,7 @@ export const NowPlaying: React.FC = () => {
 
         {/* Right: Lyrics | Comments Column */}
         {nowPlayingLayout !== 'minimal' && (
-          <div className="w-full lg:w-[50%] max-w-[560px] h-full min-h-[280px] flex flex-col">
+          <div className="w-full lg:w-[50%] max-w-[560px] h-full min-h-0 flex flex-col">
             {/* Switcher */}
             <div className="flex items-center gap-1 p-1 rounded-full bg-white/10 backdrop-blur-md self-start mb-4 flex-shrink-0">
               <button
@@ -366,7 +372,7 @@ export const NowPlaying: React.FC = () => {
             </div>
 
             {rightTab === 'lyrics' ? (
-              <div className="flex-1 km-scroll pr-4 py-20 space-y-5">
+              <div ref={lyricsScrollRef} className="flex-1 min-h-0 km-scroll pr-4 py-20 space-y-5">
                 {lyrics.isInstrumental ? (
                   <div className="text-[22px] font-bold text-white/75">{t.instrumental}</div>
                 ) : lyrics.lines.length === 0 ? (

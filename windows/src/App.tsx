@@ -190,9 +190,9 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="w-screen h-screen app-shell flex overflow-hidden rounded-xl border border-[var(--km-border)]">
+    <div className="w-screen h-screen app-shell flex overflow-clip rounded-xl border border-[var(--km-border)]">
       {app.sidebarOpen && <Sidebar />}
-      <div className="flex-1 min-w-0 flex flex-col relative overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col relative overflow-clip">
         <TopBar />
         <main className="flex-1 km-scroll min-h-0">{renderPage()}</main>
       </div>

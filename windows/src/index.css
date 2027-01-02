@@ -54,6 +54,7 @@
 html, body, #root {
   height: 100%;
   margin: 0;
+  overflow: clip;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   color: var(--km-text);
   background: transparent;

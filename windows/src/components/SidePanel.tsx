@@ -34,6 +34,7 @@ export const SidePanel: React.FC = () => {
   const { locale, showTranslation, showRomaji } = useSettingsStore();
   const t = getStrings(locale);
   const activeRef = useRef<HTMLButtonElement | null>(null);
+  const lyricsScrollRef = useRef<HTMLDivElement | null>(null);
   const activeQueueRef = useRef<HTMLDivElement | null>(null);
   const queueScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -41,14 +42,32 @@ export const SidePanel: React.FC = () => {
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   useEffect(() => {
-    if (rightPanel === 'lyrics' && activeRef.current) {
-      activeRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    const container = lyricsScrollRef.current;
+    const target = activeRef.current;
+    if (rightPanel !== 'lyrics' || !container || !target) return;
+    const cRect = container.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    const nextTop =
+      container.scrollTop + (tRect.top - cRect.top) - (container.clientHeight - tRect.height) / 2;
+    container.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
   }, [activeLyricIdx, rightPanel]);
 
   useEffect(() => {
-    if (rightPanel === 'queue' && activeQueueRef.current && !dragStateRef.current) {
-      activeQueueRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const container = queueScrollRef.current;
+    const target = activeQueueRef.current;
+    if (rightPanel !== 'queue' || !container || !target || dragStateRef.current) return;
+    const cRect = container.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    if (tRect.top < cRect.top) {
+      container.scrollTo({
+        top: Math.max(0, container.scrollTop + (tRect.top - cRect.top) - 8),
+        behavior: 'smooth',
+      });
+    } else if (tRect.bottom > cRect.bottom) {
+      container.scrollTo({
+        top: container.scrollTop + (tRect.bottom - cRect.bottom) + 8,
+        behavior: 'smooth',
+      });
     }
   }, [rightPanel, shuffle, currentIndex]);
 
@@ -162,7 +181,7 @@ export const SidePanel: React.FC = () => {
   const seenTrackCounts = new Map<number, number>();
 
   return (
-    <aside className="fixed top-[66px] right-4 bottom-[96px] w-[340px] rounded-2xl glass-panel border border-[var(--km-border-strong)] z-20 flex flex-col overflow-hidden animate-slide-in-right">
+    <aside className="fixed top-[66px] right-4 bottom-[96px] w-[340px] rounded-2xl glass-panel border border-[var(--km-border-strong)] z-20 flex flex-col overflow-clip animate-slide-in-right">
       {/* Header */}
       <div className="h-12 px-4 flex items-center justify-between border-b border-[var(--km-border)] flex-shrink-0">
         <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--km-card-hover)]">
@@ -208,7 +227,7 @@ export const SidePanel: React.FC = () => {
 
       {/* Body */}
       {rightPanel === 'lyrics' ? (
-        <div className="flex-1 km-scroll px-5 py-10 space-y-4">
+        <div ref={lyricsScrollRef} className="flex-1 min-h-0 km-scroll px-5 py-10 space-y-4">
           {!currentTrack ? (
             <div className="text-center text-[13px] text-[var(--km-text-tertiary)] py-16">
               {t.nothingPlaying}
